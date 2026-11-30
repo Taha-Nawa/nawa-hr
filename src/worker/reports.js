@@ -6,7 +6,7 @@ import { json } from './util.js';
 import { loadMaternityMap, applyMatHours } from './maternity.js';
 import { loadWorkSettings } from './settings.js';
 import { toMin } from '../engine/attendance.js';
-import { buildTimesheet, daysInMonth, mergeTimesheetConfig } from '../engine/timesheet.js';
+import { workedHoursOf, buildTimesheet, daysInMonth, mergeTimesheetConfig } from '../engine/timesheet.js';
 import { employeeScope } from './authz.js';
 
 export const MAX_TIMESHEET_EMPLOYEES = 25;
@@ -65,7 +65,7 @@ export async function timesheetReport({ db, user, url }) {
       .all(),
     db
       .prepare(
-        `SELECT r.employee_id AS employeeId, r.date, r.day_type AS dayType, r.approved_hours AS approvedHours, o.leave_type AS leaveType, x.employee_id IS NOT NULL AS exceptional
+        `SELECT r.employee_id AS employeeId, r.date, r.day_type AS dayType, r.approved_hours AS approvedHours, r.net_hours AS netHours, r.required_hours AS requiredHours, o.leave_type AS leaveType, x.employee_id IS NOT NULL AS exceptional
          FROM daily_results r
          LEFT JOIN day_overrides o ON o.employee_id = r.employee_id AND o.date = r.date
          LEFT JOIN work_exceptions x ON x.employee_id = r.employee_id AND x.date = r.date AND x.counted = 1
@@ -90,7 +90,7 @@ export async function timesheetReport({ db, user, url }) {
   const daysBy = new Map();
   for (const d of days.results) {
     if (!daysBy.has(d.employeeId)) daysBy.set(d.employeeId, {});
-    daysBy.get(d.employeeId)[d.date] = { dayType: d.dayType, approvedHours: d.approvedHours, leaveType: d.leaveType || '', exceptional: !!d.exceptional };
+    daysBy.get(d.employeeId)[d.date] = { dayType: d.dayType, approvedHours: d.approvedHours, workedHours: workedHoursOf({ ...d, leaveType: d.leaveType || '' }), leaveType: d.leaveType || '', exceptional: !!d.exceptional };
   }
 
   applyMatHours(daysBy, await loadMaternityMap(db, ids));

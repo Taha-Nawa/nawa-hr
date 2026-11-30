@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTimesheet, TIMESHEET_DAY_HOURS } from '../src/engine/timesheet.js';
+import { buildTimesheet, workedHoursOf, TIMESHEET_DAY_HOURS } from '../src/engine/timesheet.js';
 import { buildXlsx, crc32, sheetNames } from '../public/js/xlsx-write.js';
 import { timesheetSheet } from '../public/js/timesheet-sheet.js';
 import { apiEnv, login, call, seedOrg } from './helpers/api.js';
@@ -377,4 +377,21 @@ test('ورقة إكسل: صفوف الممولين بعددهم، وتسمية �
   assert.equal(sh.cells.A23.v, 'Administration and Finance Department Manager');
   const one1 = timesheetSheet(build({}), { name: 'X', code: 'NW-006', post: '', place: '', supervisor: '', approver: '' });
   assert.equal(one1.cells.A11.v, 'Official Holidays', 'ممول واحد: صف واحد');
+});
+
+test('إجازة سنوية محتسبة (معتمدة 6.5 بلا حضور): يوم إجازة كامل 7.5 في الإجازة السنوية، لا دوام على المشروع ولا ساعة طارئة', () => {
+  // اليوم كما يُخزَّن: معتمدة = المطلوب لأن الإجازة محتسبة، والصافي المحضور صفر
+  const w = workedHoursOf({ approvedHours: 6.5, netHours: 0, requiredHours: 6.5, leaveType: 'إجازة سنوية' });
+  assert.equal(w, 0);
+  const t = build({ [OCT(4)]: { dayType: 'عمل', approvedHours: 6.5, workedHours: w, leaveType: 'إجازة سنوية' } });
+  assert.equal(at(t.funders[0], 4), 0);
+  assert.equal(at(t.annual, 4), 7.5);
+  assert.equal(at(t.emergency, 4), null);
+  assert.equal(at(t.total, 4), 7.5);
+});
+
+test('workedHoursOf: يوم بلا إجازة = المعتمدة، ويوم إجازة = ما حُضر فعلاً بحدّ المطلوب', () => {
+  assert.equal(workedHoursOf({ approvedHours: 6.38, netHours: 6.2, requiredHours: 6.5, leaveType: '' }), 6.38);
+  assert.equal(workedHoursOf({ approvedHours: 6.5, netHours: 3, requiredHours: 6.5, leaveType: 'إجازة سنوية' }), 3);
+  assert.equal(workedHoursOf({ approvedHours: 6.5, netHours: 9, requiredHours: 6.5, leaveType: 'إجازة سنوية' }), 6.5);
 });

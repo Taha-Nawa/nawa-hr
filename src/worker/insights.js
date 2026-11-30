@@ -12,7 +12,7 @@ import { loadWorkSettings } from './settings.js';
 import { toMin } from '../engine/attendance.js';
 import { judgeDay } from '../engine/geo.js';
 import { matchExits } from '../engine/exit-link.js';
-import { buildTimesheet, daysInMonth, mergeTimesheetConfig } from '../engine/timesheet.js';
+import { workedHoursOf, buildTimesheet, daysInMonth, mergeTimesheetConfig } from '../engine/timesheet.js';
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const EPS = 0.001;
@@ -41,7 +41,7 @@ export function registerInsightRoutes(add, { bad, forbidden }) {
       db.prepare(`SELECT id, code, name FROM employees WHERE (start_date IS NULL OR start_date <= ?2) AND (end_date IS NULL OR end_date >= ?1) AND (status = 'active' OR end_date >= ?1) ORDER BY code`).bind(first, last),
       db.prepare('SELECT employee_id AS e, funder, share, from_date AS "from", to_date AS "to" FROM employee_projects WHERE from_date <= ?2 AND to_date >= ?1 ORDER BY employee_id, id').bind(first, last),
       db.prepare(
-        `SELECT r.employee_id AS e, r.date, r.day_type AS dayType, r.approved_hours AS approvedHours, o.leave_type AS leaveType, x.employee_id IS NOT NULL AS exceptional
+        `SELECT r.employee_id AS e, r.date, r.day_type AS dayType, r.approved_hours AS approvedHours, r.net_hours AS netHours, r.required_hours AS requiredHours, o.leave_type AS leaveType, x.employee_id IS NOT NULL AS exceptional
          FROM daily_results r
          LEFT JOIN day_overrides o ON o.employee_id = r.employee_id AND o.date = r.date
          LEFT JOIN work_exceptions x ON x.employee_id = r.employee_id AND x.date = r.date AND x.counted = 1
@@ -60,7 +60,7 @@ export function registerInsightRoutes(add, { bad, forbidden }) {
     const daysBy = new Map();
     for (const d of days.results) {
       if (!daysBy.has(d.e)) daysBy.set(d.e, {});
-      daysBy.get(d.e)[d.date] = { dayType: d.dayType, approvedHours: d.approvedHours, leaveType: d.leaveType || '', exceptional: !!d.exceptional };
+      daysBy.get(d.e)[d.date] = { dayType: d.dayType, approvedHours: d.approvedHours, workedHours: workedHoursOf({ ...d, leaveType: d.leaveType || '' }), leaveType: d.leaveType || '', exceptional: !!d.exceptional };
     }
 
     applyMatHours(daysBy, await loadMaternityMap(db, emps.results.map((e) => e.id)));
@@ -73,7 +73,7 @@ export function registerInsightRoutes(add, { bad, forbidden }) {
       const ts = buildTimesheet({ year, month, days: daysBy.get(e.id) || {}, allocations: al, dayHours, config });
       const worked = ts.funders.reduce((s, f) => s + f.total, 0);
       if (al.length === 0) {
-        if ((daysBy.get(e.id) && Object.values(daysBy.get(e.id)).some((d) => d.approvedHours > 0)) || false) problems.push({ id: e.id, code: e.code, name: e.name, issue: 'عمل في الشهر بلا توزيع على مشروع', hours: Math.round(worked * 100) / 100 });
+        if ((daysBy.get(e.id) && Object.values(daysBy.get(e.id)).some((d) => d.workedHours > 0)) || false) problems.push({ id: e.id, code: e.code, name: e.name, issue: 'عمل في الشهر بلا توزيع على مشروع', hours: Math.round(worked * 100) / 100 });
         continue;
       }
       // توزيع لا يبلغ 100% في أي يوم من الشهر؟ (نفحص مجموع النسب النشطة يوماً بيوم)

@@ -94,6 +94,14 @@ export function hoursFor(date, config, dayHours) {
   return { attendance, extra, full: roundH(attendance + extra), extraRow: hit ? hit.extraRow : 'emergency', factor: dayHours > 0 ? attendance / dayHours : 1 };
 }
 
+/**
+ * الدوام الفعلي لليوم المُغذّي للتايم شيت. الإجازة المحتسبة تُسجَّل في اليوم «ساعات معتمدة» كاملة (للرواتب)، وهي ليست دواماً:
+ * لو قُرئت دواماً لظهر يوم الإجازة موزَّعاً على المشروع مع ساعة طارئة. فيوم عليه إجازة يُحتسب منه ما حُضر فعلاً فقط
+ * (الصافي بحدّ المطلوب)، ويوم بلا إجازة يبقى كما هو (المعتمدة).
+ */
+export const workedHoursOf = ({ approvedHours, netHours, requiredHours, leaveType }) =>
+  leaveType ? Math.min(num(requiredHours), num(netHours)) : num(approvedHours);
+
 const sum = (vals) => vals.reduce((s, v) => s + (typeof v === 'number' ? v : 0), 0);
 const orNull = (total) => (total === 0 ? null : total);
 
@@ -101,7 +109,7 @@ const orNull = (total) => (total === 0 ? null : total);
  * @param {object} p
  * @param {number} p.year
  * @param {number} p.month                      1..12
- * @param {Object<string,{dayType:string,approvedHours:number,leaveType?:string}>} p.days   مفتاحها YYYY-MM-DD؛ غياب المفتاح = لا حساب لذلك اليوم
+ * @param {Object<string,{dayType:string,approvedHours:number,workedHours?:number,leaveType?:string}>} p.days   مفتاحها YYYY-MM-DD؛ غياب المفتاح = لا حساب لذلك اليوم
  * @param {{funder:string,share:number,from:string,to:string}[]} p.allocations   بترتيب الإدخال
  * @param {number} p.dayHours                   ساعات الدوام اليومي الرسمي (6.5)
  * @param {object} [p.config]                   ناتج mergeTimesheetConfig (بلا إعداد = الافتراضي 6.5 + 1)
@@ -125,7 +133,7 @@ export function buildTimesheet({ year, month, days, allocations, dayHours, confi
 
   dates.forEach((date, i) => {
     const row = days[date] || null;
-    const wk = row ? num(row.approvedHours) : 0;
+    const wk = row ? num(row.workedHours ?? row.approvedHours) : 0;
     const dt = row ? row.dayType : '';
     const leave = row?.leaveType || '';
     const isSick = leave.includes('مرض');
