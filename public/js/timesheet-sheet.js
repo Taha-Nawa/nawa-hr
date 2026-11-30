@@ -3,7 +3,6 @@
 import { colName } from './xlsx-write.js';
 
 const DAY_COL0 = 3; // D
-const LAST_COL = DAY_COL0 + 31 - 1; // AH
 const L = (i) => colName(i);
 const FIRST_FUNDER_ROW = 10;
 const ROW_H = 19.95;
@@ -28,6 +27,8 @@ export const nameLines = (s) => Math.max(1, Math.ceil(String(s || '').length / 2
  * @param {string} [sheetName]  اسم التبويب (الافتراضي كود الموظف)
  */
 export function timesheetSheet(ts, info, logoPng, sheetName) {
+  const dim = ts.daysInMonth; // أعمدة الأيام بعدد أيام الشهر فعلاً (28–31): لا يوم 31 فارغ في شهر من 30 يوماً
+  const LAST_COL = DAY_COL0 + dim - 1;
   const cells = {};
   const merges = [];
   const rowHeights = { 1: 110.25, 9: 26.4 };
@@ -57,10 +58,10 @@ export function timesheetSheet(ts, info, logoPng, sheetName) {
   put('A9', 'Item', 'tsHead');
   put('B9', 'Cost Center', 'tsHead');
   put('C9', 'Work Hours', 'tsHead');
-  for (let d = 1; d <= 31; d++) put(`${L(DAY_COL0 + d - 1)}9`, d, off(d - 1) ? 'tsDayOff' : 'tsDay');
+  for (let d = 1; d <= dim; d++) put(`${L(DAY_COL0 + d - 1)}9`, d, off(d - 1) ? 'tsDayOff' : 'tsDay');
 
   const dayCells = (r, values) => {
-    for (let i = 0; i < 31; i++) put(`${L(DAY_COL0 + i)}${r}`, i < ts.daysInMonth ? values[i] : null, off(i) ? 'tsHoursOff' : 'tsHours');
+    for (let i = 0; i < dim; i++) put(`${L(DAY_COL0 + i)}${r}`, values[i] ?? null, off(i) ? 'tsHoursOff' : 'tsHours');
   };
 
   // صفوف الممولين بعددهم (صف واحد على الأقل) كما في الشيت الأصلي؛ ما تحتها يُزاح بالفرق عن اثنين
@@ -71,7 +72,7 @@ export function timesheetSheet(ts, info, logoPng, sheetName) {
     put(`A${r}`, f ? f.funder : '', 'tsItem');
     put(`B${r}`, f ? f.costCenter : null, 'tsPct');
     put(`C${r}`, f ? f.total : null, 'tsHoursFill');
-    dayCells(r, f ? f.values : new Array(31).fill(null));
+    dayCells(r, f ? f.values : new Array(dim).fill(null));
     rowHeights[r] = Math.max(ROW_H, 13.2 * nameLines(f?.funder));
   }
   const rest = [ts.official, ts.annual, ts.sick, ts.emergency, ts.others, ts.unpaid];

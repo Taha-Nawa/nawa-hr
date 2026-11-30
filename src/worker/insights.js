@@ -99,7 +99,7 @@ export function registerInsightRoutes(add, { bad, forbidden }) {
 
   add('GET', '/api/insights/integrity', async ({ env, db, user }) => {
     if (!can(user, 'insights.read')) return forbidden();
-    const today = localDate(tzOf(env));
+    const today = localDate(tzOf(env), nowOf(env));
     const since = addDays(today, -31);
     const q = async (sql, ...p) => (await db.prepare(sql).bind(...p).all()).results;
     const act = "e.status = 'active'";
@@ -209,7 +209,7 @@ export function registerInsightRoutes(add, { bad, forbidden }) {
   // أنماط تستدعي انتباهاً مبكراً: تأخر متكرر أو غياب متكرر في آخر 30 يوماً (نطاق المدير: فريقه)
   add('GET', '/api/insights/patterns', async ({ env, db, user }) => {
     if (!['manager', 'hr', 'director', 'admin'].includes(user.role)) return forbidden();
-    const today = localDate(tzOf(env));
+    const today = localDate(tzOf(env), nowOf(env));
     const since = addDays(today, -30);
     const sc = employeeScope(user, 'e');
     const rows = (
