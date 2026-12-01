@@ -144,11 +144,18 @@ export function computeDay(input, settings) {
   const permitHours = isWork && leaveType === '' && checkIn !== null ? (permitExit + permitLate) / 60 : 0;
   const forgiven = leaveType === '' && lateRaw > 0 && lateRaw <= settings.toleranceMinutes ? lateRaw / 60 : 0;
   const counted = leaveType !== '' && settings.leaveTypes[leaveType] === true;
+  // سماحية الخروج المبكر (منفصلة عن سماحية التأخير ويضبطها المسؤول): انصراف قبل نهاية الدوام بدقائق لا تتجاوزها يُعفى كاملاً؛
+  // وإن تجاوزها تُحتسب المدة كلها. بلا إعداد (= 0) تبقى النتائج كما في إكسل.
+  const earlyTol = Number.isFinite(settings.earlyToleranceMinutes) ? settings.earlyToleranceMinutes : 0;
+  const earlyRaw = isWork && leaveType === '' && checkIn !== null && departure !== null ? Math.max(0, toMin(eff.end) - departure) : 0;
+  const forgivenEarly = earlyRaw > 0 && earlyRaw <= earlyTol ? earlyRaw / 60 : 0;
 
   let approvedRaw;
   let overtimeRaw;
   if (leaveType === '') {
-    approvedRaw = Math.min(requiredHours, netHours + forgiven + permitHours);
+    approvedRaw = Math.min(requiredHours, netHours + forgiven + forgivenEarly + permitHours);
+    // الصافي مقرَّب لمنزلتين، فالإعفاء بالسماحية قد يترك فُتاتاً (6.4967 بدل 6.5) يظهر «0.0» إجازة سنوية في التايم شيت؛ ما أُعفي يُكمَل اليوم.
+    if ((forgiven > 0 || forgivenEarly > 0) && requiredHours - approvedRaw < 0.01) approvedRaw = requiredHours;
     overtimeRaw = Math.max(0, netHours + forgiven - requiredHours);
   } else if (counted) {
     approvedRaw = requiredHours;

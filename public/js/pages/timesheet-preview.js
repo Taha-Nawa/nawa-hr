@@ -32,7 +32,7 @@ export default async function render() {
     try {
       const logo = await loadLogo();
       const one = sheets.length === 1;
-      const bytes = buildXlsx({ sheets: sheets.map((s) => timesheetSheet(s.timesheet, infoOf(s), logo, one ? s.timesheet.monthName : undefined)) });
+      const bytes = buildXlsx({ defaultFont: 'Georgia', sheets: sheets.map((s) => timesheetSheet(s.timesheet, infoOf(s), logo, one ? s.timesheet.monthName : undefined)) });
       const a = h('a', { href: URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), download: `Timesheet_${month}_${one ? sheets[0].employee.code : 'All'}.xlsx` });
       document.body.append(a);
       a.click();

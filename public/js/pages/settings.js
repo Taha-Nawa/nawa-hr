@@ -21,6 +21,7 @@ export default async function render({ user }) {
   const startIn = timeField({ label: 'بداية الدوام', value: cur.start, required: true, disabled: !canWorkEdit });
   const endIn = timeField({ label: 'نهاية الدوام', value: cur.end, required: true, disabled: !canWorkEdit });
   const tolIn = h('input', { type: 'number', min: '0', max: '240', step: '1', value: cur.toleranceMinutes, required: true, disabled: !canWorkEdit });
+  const earlyIn = h('input', { type: 'number', min: '0', max: '240', step: '1', value: Number.isFinite(cur.earlyToleranceMinutes) ? cur.earlyToleranceMinutes : 0, required: true, disabled: !canWorkEdit });
   const daysBox = h('div', { class: 'weekdays', role: 'group', 'aria-label': 'أيام الأسبوع' });
   const leaveBox = h('div', { class: 'leave-list' });
   const workErr = h('div', { class: 'notice notice-err', hidden: true, role: 'alert' });
@@ -53,7 +54,7 @@ export default async function render({ user }) {
       return;
     }
     const body = {
-      start: startIn.value, end: endIn.value, toleranceMinutes: Number(tolIn.value), weekdays,
+      start: startIn.value, end: endIn.value, toleranceMinutes: Number(tolIn.value), earlyToleranceMinutes: Number(earlyIn.value), weekdays,
       leaveTypes: Object.fromEntries(leaveTypes.map((t) => [t.name.trim(), !!t.counted])),
       // سقف المغادرات الشهري معطَّل ولا حقل له؛ تُحفظ القيمة المخزَّنة (إن وُجدت) كما هي لاستعمال لاحق
       ...(Number.isFinite(cur.monthlyExitCapHours) ? { monthlyExitCapHours: cur.monthlyExitCapHours } : {}),
@@ -72,7 +73,8 @@ export default async function render({ user }) {
   canWorkEdit ? null : h('p', { class: 'muted' }, 'للعرض فقط. يعدّل القواعد مسؤول النظام.'),
   h('div', { class: 'form-grid' },
     field('بداية الدوام', startIn), field('نهاية الدوام', endIn),
-    field('سماحية التأخير (دقائق)', tolIn, 'يُحسب الموظف «متأخراً» إذا تجاوز هذا الحد بعد بداية الدوام')),
+    field('سماحية التأخير (دقائق)', tolIn, 'تأخر لا يتجاوز هذا الحد يُعفى كاملاً؛ وإن تجاوزه يُحتسب التأخر كله ويُعدّ «متأخراً»'),
+    field('سماحية الخروج المبكر (دقائق)', earlyIn, 'انصراف قبل نهاية الدوام بما لا يتجاوز هذا الحد يُعفى كاملاً؛ وإن تجاوزه تُحتسب المدة كلها. 0 = بلا سماحية')),
   h('fieldset', { class: 'fieldset' }, h('legend', null, 'أيام الأسبوع'), daysBox, h('p', { class: 'field-hint' }, 'اضغط اليوم لتبديله بين دوام وعطلة أسبوعية.')),
   h('fieldset', { class: 'fieldset' }, h('legend', null, 'أنواع الإجازات'), leaveBox,
     canWorkEdit ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { leaveTypes.push({ name: '', counted: true }); drawLeaves(); } }, 'نوع جديد') : null),

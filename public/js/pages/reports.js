@@ -109,7 +109,7 @@ export default async function render({ user }) {
     busy(true);
     try {
       const [{ sheets, approver }, logo] = await Promise.all([fetchSheets(list), loadLogo()]);
-      const bytes = buildXlsx({ sheets: sheets.map((s) => timesheetSheet(s.timesheet, { ...s.employee, approver }, logo, sheets.length === 1 ? s.timesheet.monthName : undefined)) });
+      const bytes = buildXlsx({ defaultFont: 'Georgia', sheets: sheets.map((s) => timesheetSheet(s.timesheet, { ...s.employee, approver }, logo, sheets.length === 1 ? s.timesheet.monthName : undefined)) });
       const label = list.length === 1 ? list[0].code : list.length === active.length ? 'All'
         : (() => { const cs = new Set(list.map((e) => e.centerId)); const c = cs.size === 1 ? centers.find((x) => x.id === [...cs][0]) : null; return c && list.length === active.filter((e) => e.centerId === c.id).length ? (c.nameEn || 'Center').replace(/\W+/g, '-') : `${list.length}-Employees`; })();
       const a = h('a', {

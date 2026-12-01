@@ -26,7 +26,9 @@ test(`مصفوفة النموذج الحالي: ${fx.days.length} يوماً × 
   for (const day of fx.days) {
     const got = run(day);
     for (const [field, want] of Object.entries(day.expected)) {
-      const ok = typeof want === 'number' ? Math.abs(got[field] - want) < 1e-9 : got[field] === want;
+      // انحراف مقصود عن إكسل (1 ديسمبر 2026): تأخر ضمن السماحية كان يترك فُتاتاً من التقريب (6.496667 بدل 6.5) يظهر «0.0» إجازة سنوية في التايم شيت
+      const residue = field === 'approvedHours' && got[field] === got.requiredHours && want < got.requiredHours && got.requiredHours - want < 0.01 && got.lateMinutes <= fx.settings.toleranceMinutes;
+      const ok = residue || (typeof want === 'number' ? Math.abs(got[field] - want) < 1e-9 : got[field] === want);
       if (!ok) mismatches.push(`${day.date} ${field}: إكسل=${JSON.stringify(want)} المحرك=${JSON.stringify(got[field])}`);
     }
   }
@@ -57,7 +59,7 @@ test('السماحية: التأخير حتى 10 دقائق يُسامَح فل�
   const within = run(day('08:40'));
   assert.equal(within.lateMinutes, 10);
   assert.equal(within.status, 'حاضر');
-  assert.ok(Math.abs(within.approvedHours - (6.33 + 10 / 60)) < 1e-6, `المعتمدة=${within.approvedHours}`);
+  assert.equal(within.approvedHours, 6.5, 'التأخر ضمن السماحية يُعفى كاملاً بلا فُتات تقريب (إكسل كان يعطي 6.496667)');
   assert.equal(within.deficitHours, 0);
   const beyond = run(day('08:41'));
   assert.equal(beyond.lateMinutes, 11);

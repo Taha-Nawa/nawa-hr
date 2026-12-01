@@ -21,6 +21,7 @@ export function validateWorkSettings(s) {
   if (!s || typeof s !== 'object') return false;
   if (!isTime(s.start) || !isTime(s.end) || toMin(s.end) <= toMin(s.start)) return false;
   if (!Number.isFinite(s.toleranceMinutes) || s.toleranceMinutes < 0) return false;
+  if (s.earlyToleranceMinutes !== undefined && (!Number.isFinite(s.earlyToleranceMinutes) || s.earlyToleranceMinutes < 0)) return false;
   if (!Array.isArray(s.weekdays) || s.weekdays.length !== 7) return false;
   if (!s.weekdays.every((d) => d === 'عمل' || d === 'عطلة أسبوعية')) return false;
   if (!s.leaveTypes || typeof s.leaveTypes !== 'object') return false;

@@ -516,7 +516,9 @@ add('PUT', '/api/settings/work', async ({ request, db, user }) => {
   if (error) return error;
   if (!validateWorkSettings(body)) return bad('الإعدادات غير صالحة (الدوام، السماحية، أيام الأسبوع السبعة، أنواع الإجازات)');
   const clean = {
-    start: body.start, end: body.end, toleranceMinutes: body.toleranceMinutes, weekdays: body.weekdays, leaveTypes: body.leaveTypes,
+    start: body.start, end: body.end, toleranceMinutes: body.toleranceMinutes,
+    ...(Number.isFinite(body.earlyToleranceMinutes) ? { earlyToleranceMinutes: body.earlyToleranceMinutes } : {}),
+    weekdays: body.weekdays, leaveTypes: body.leaveTypes,
     ...(Number.isFinite(body.monthlyExitCapHours) ? { monthlyExitCapHours: body.monthlyExitCapHours } : {}),
   };
   await db.batch([

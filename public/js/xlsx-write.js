@@ -90,11 +90,12 @@ const styleId = (name) => {
   return i;
 };
 
-const stylesXml = () =>
+// defaultFont: خط «Normal» للمصنّف (الخلايا الفارغة وما يُكتب لاحقاً وصندوق الخط في إكسل)؛ التايم شيت يمرّر Georgia ليكون الملف كله بخط واحد
+const stylesXml = (defaultFont) =>
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
   '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
   `<numFmts count="${Object.keys(NUMFMTS).length}">${Object.entries(NUMFMTS).map(([id, c]) => `<numFmt numFmtId="${id}" formatCode="${esc(c)}"/>`).join('')}</numFmts>` +
-  `<fonts count="${FONTS.length}">${FONTS.join('')}</fonts>` +
+  `<fonts count="${FONTS.length}">${(defaultFont ? [FONTS[0].replace(/name val="[^"]*"/, `name val="${esc(defaultFont)}"`), ...FONTS.slice(1)] : FONTS).join('')}</fonts>` +
   `<fills count="${FILLS.length}">${FILLS.join('')}</fills>` +
   `<borders count="${BORDERS.length}">${BORDERS.join('')}</borders>` +
   '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
@@ -245,7 +246,7 @@ export function sheetNames(names) {
   });
 }
 
-export function buildXlsx({ sheets }) {
+export function buildXlsx({ sheets, defaultFont }) {
   if (!Array.isArray(sheets) || !sheets.length) throw new Error('لا أوراق للكتابة');
   const names = sheetNames(sheets.map((s) => s.name));
   const files = [];
@@ -270,7 +271,7 @@ export function buildXlsx({ sheets }) {
     { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
     { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>` },
     { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${R}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${R}/styles" Target="styles.xml"/></Relationships>` },
-    { name: 'xl/styles.xml', data: stylesXml() },
+    { name: 'xl/styles.xml', data: stylesXml(defaultFont) },
   );
   return zip(files);
 }
