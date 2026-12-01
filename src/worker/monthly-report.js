@@ -98,7 +98,7 @@ export function registerMonthlyReportRoutes(add, kit) {
     const now = nowOf(env);
     const today = localDate(tzOf(env), now);
     if (k.month > today.slice(0, 7)) return bad('لا يمكن كتابة تقرير لشهر لم يبدأ بعد');
-    const { body, error } = await readJson(request);
+    const { body, error } = await readJson(request, 1024 * 1024);
     if (error) return error;
     const v = validateReport(body, k.month);
     if (!v.ok) return bad(v.error);

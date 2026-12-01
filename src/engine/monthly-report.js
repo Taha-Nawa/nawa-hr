@@ -1,7 +1,7 @@
 // التقرير الشهري للموظف: تحقق وتنظيف الأقسام الثلاثة. نقي بلا قاعدة بيانات.
 import { isDate } from '../worker/util.js';
 
-export const LIMITS = { tasks: 60, meetings: 40, next: 60, attachments: 20, title: 400, challenges: 400, short: 80, summary: 500, place: 120, attachment: 200, notes: 2000 };
+export const LIMITS = { tasks: 60, meetings: 40, next: 60, attachments: 20, title: 2000, challenges: 2000, short: 80, summary: 2000, place: 120, attachment: 200, notes: 2000 };
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const isMonth = (m) => typeof m === 'string' && MONTH_RE.test(m);
