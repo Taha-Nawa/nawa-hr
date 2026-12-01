@@ -102,7 +102,11 @@ export function registerMonthlyReportRoutes(add, kit) {
     if (error) return error;
     const v = validateReport(body, k.month);
     if (!v.ok) return bad(v.error);
-    const cur = await db.prepare('SELECT status, submit_date FROM monthly_reports WHERE employee_id = ? AND month = ?').bind(k.id, k.month).first();
+    const cur = await db.prepare('SELECT status, submit_date, updated_at FROM monthly_reports WHERE employee_id = ? AND month = ?').bind(k.id, k.month).first();
+    // حماية من الكتابة فوق عمل أحدث: الحفظ يحمل وقت آخر نسخة رآها المحرّر؛ فإن تغيّر التقرير من جهاز أو نافذة أخرى بعدها يُرفض الحفظ بدل أن يمحو ما أُضيف هناك
+    if (typeof body.base === 'string' && cur?.updated_at && cur.updated_at !== body.base) {
+      return json({ ok: false, conflict: true, error: 'عُدّل هذا التقرير من جهاز أو نافذة أخرى بعد فتحك له. أعد تحميل الصفحة لترى آخر نسخة ثم أعد ما أضفته (ما كتبته محفوظ على هذا الجهاز ويُعرض لك لاستعادته).' }, 409);
+    }
     const status = body.status === 'submitted' ? 'submitted' : body.status === 'draft' ? 'draft' : cur?.status || 'draft';
     if (status === 'submitted' && !v.value.tasks.length) return bad('أدخل مهمة واحدة على الأقل في «المهام الرئيسية» قبل التقديم');
     let submitDate = body.submitDate === undefined ? cur?.submit_date || null : clip(body.submitDate, 10);
@@ -119,7 +123,8 @@ export function registerMonthlyReportRoutes(add, kit) {
       auditStmt(db, user, status === 'submitted' && cur?.status !== 'submitted' ? 'monthlyReport.submit' : 'monthlyReport.save', 'monthlyReport', k.id,
         { month: k.month, status, tasks: v.value.tasks.length, meetings: v.value.meetings.length, next: v.value.next.length }),
     ]);
-    return json({ ok: true, status, submitDate });
+    const saved = await db.prepare('SELECT updated_at AS at FROM monthly_reports WHERE employee_id = ? AND month = ?').bind(k.id, k.month).first();
+    return json({ ok: true, status, submitDate, updatedAt: saved?.at || null });
   });
 
   // ملاحظات المدير المباشر على تقرير مُقدَّم

@@ -188,3 +188,17 @@ test('التقرير يدخل النسخة الاحتياطية', async () => {
   const man = await j(env, adm, 'GET', '/api/backup/manifest');
   assert.equal(man.body.tables.find((t) => t.name === 'monthly_reports').rows, 1);
 });
+
+test('الحفظ يرفض الكتابة فوق نسخة أحدث (جهاز آخر)، ويُرجع وقت الحفظ للمتابعة', async () => {
+  const { env, db, e2 } = await world();
+  const first = await j(env, e2, 'PUT', `/api/monthly-reports/2/${M}`, draft);
+  assert.ok(first.body.updatedAt);
+  // جهاز آخر حفظ بعد ذلك (يغيّر وقت التحديث)
+  await db.prepare("UPDATE monthly_reports SET updated_at = '2099-01-01 00:00:00' WHERE employee_id = 2").run();
+  const stale = await j(env, e2, 'PUT', `/api/monthly-reports/2/${M}`, { ...draft, base: first.body.updatedAt });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.conflict, true);
+  // بالنسخة الصحيحة يُقبل، وبلا base (عميل قديم) يبقى مقبولاً كما كان
+  assert.equal((await j(env, e2, 'PUT', `/api/monthly-reports/2/${M}`, { ...draft, base: '2099-01-01 00:00:00' })).status, 200);
+  assert.equal((await j(env, e2, 'PUT', `/api/monthly-reports/2/${M}`, draft)).status, 200);
+});

@@ -55,6 +55,8 @@ export default async function render({ user, params }) {
   const state = { tasks: d.report.tasks.map((t) => ({ ...blankTask(), ...t })), meetings: d.report.meetings.map((t) => ({ ...blankMeeting(), ...t })), next: d.report.next.map((t) => ({ ...blankNext(), ...t })) };
   let status = d.report.status;
   let dirty = false;
+  let base = d.report.updatedAt || null; // آخر نسخة رآها هذا المحرّر (للكشف عن تعديل من جهاز آخر)
+  let autoNote = '';
   const KEY = `nawa-mr:${id}:${month}`;
 
   const attachments = h('textarea', { rows: 3, maxlength: 4000, 'aria-label': 'المرفقات', disabled: !canEdit, placeholder: 'اسم كل مرفق في سطر (الملفات نفسها تُرسل مع التقرير خارج النظام)', value: d.report.attachments.join('\n') });
@@ -65,7 +67,13 @@ export default async function render({ user, params }) {
   const stash = () => { try { localStorage.setItem(KEY, JSON.stringify({ at: Date.now(), snap: snapshot() })); } catch { /* التخزين غير متاح */ } };
   const unstash = () => { try { localStorage.removeItem(KEY); } catch { /* تجاهل */ } };
   let timer = null;
-  const changed = () => { dirty = true; refresh(); clearTimeout(timer); timer = setTimeout(stash, 700); };
+  let autoTimer = null;
+  // حفظ تلقائي للمسودة على الخادم بعد توقف الكتابة (المُقدَّم لا يُحفظ تلقائياً: تعديله قرار صريح). وإلا بقي ما يُكتب على هذا الجهاز وحده.
+  const autosave = async () => {
+    if (!canEdit || status !== 'draft' || busy || !dirty) return;
+    await save(null, true);
+  };
+  const changed = () => { dirty = true; refresh(); clearTimeout(timer); timer = setTimeout(stash, 700); clearTimeout(autoTimer); autoTimer = setTimeout(autosave, 5000); };
   attachments.addEventListener('input', changed);
   submitDate.addEventListener('change', changed);
 
@@ -173,22 +181,26 @@ export default async function render({ user, params }) {
   printLink.addEventListener('click', (e) => { if (dirty) { e.preventDefault(); toast('احفظ التقرير أولاً ثم اطبعه', 'err'); } });
   let busy = false;
 
-  async function save(newStatus) {
+  async function save(newStatus, quiet = false) {
     if (busy) return;
     busy = true;
     refresh();
+    const sent = JSON.stringify(snapshot());
     try {
       const r = await put(`/api/monthly-reports/${id}/${month}`, {
         tasks: state.tasks, meetings: state.meetings, next: state.next, attachments: attachments.value.split('\n'),
-        submitDate: submitDate.value, ...(newStatus ? { status: newStatus } : {}),
+        submitDate: submitDate.value, base, ...(newStatus ? { status: newStatus } : {}),
       });
+      base = r.updatedAt || base;
+      d.report.updatedAt = r.updatedAt || d.report.updatedAt;
       status = r.status;
       if (r.submitDate) submitDate.value = r.submitDate;
-      dirty = false;
-      unstash();
-      toast(newStatus === 'submitted' ? 'قُدِّم التقرير' : newStatus === 'draft' ? 'أُعيد إلى مسودة' : 'تم الحفظ');
+      dirty = JSON.stringify(snapshot()) !== sent; // كتب المستخدم أثناء الحفظ؟ يبقى غير محفوظ ويُحفظ لاحقاً
+      if (dirty) { clearTimeout(autoTimer); autoTimer = setTimeout(autosave, 3000); } else unstash();
+      autoNote = quiet ? `حُفظت المسودة تلقائياً ${fmtStamp(r.updatedAt || new Date().toISOString())}` : '';
+      if (!quiet) toast(newStatus === 'submitted' ? 'قُدِّم التقرير' : newStatus === 'draft' ? 'أُعيد إلى مسودة' : 'تم الحفظ');
     } catch (e) {
-      toast(e.message, 'err');
+      if (quiet) autoNote = `تعذّر الحفظ التلقائي: ${e.message}`; else toast(e.message, 'err');
     } finally {
       busy = false;
       refresh();
@@ -206,7 +218,7 @@ export default async function render({ user, params }) {
         status === 'submitted'
           ? h('button', { type: 'button', class: 'btn', disabled: busy, onclick: async () => { if (await confirmBox('إعادة التقرير إلى مسودة؟ يختفي عن مديرك حتى تقدّمه من جديد.', 'إعادة إلى مسودة')) save('draft'); } }, 'إعادة إلى مسودة')
           : h('button', { type: 'button', class: 'btn btn-primary', disabled: busy, onclick: async () => { if (await confirmSubmit()) save('submitted'); } }, 'تقديم التقرير'),
-        dirty ? h('span', { class: 'muted small' }, 'تعديلات لم تُحفظ') : null,
+        dirty ? h('span', { class: 'muted small' }, 'تعديلات لم تُحفظ') : autoNote ? h('span', { class: 'muted small' }, autoNote) : null,
       ].filter(Boolean)); // append الأصلية تكتب null نصاً
     }
     bar.append(...[logLink, printLink].filter(Boolean));
@@ -283,6 +295,7 @@ export default async function render({ user, params }) {
       }
     } catch { /* تجاهل */ }
   }
+  window.addEventListener('beforeunload', (e) => { if (dirty && root.isConnected) { e.preventDefault(); e.returnValue = ''; } });
   refresh();
   return root;
 }
