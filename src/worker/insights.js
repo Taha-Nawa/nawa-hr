@@ -5,6 +5,7 @@
  * قراءة فقط.
  */
 import { loadMaternityMap, applyMatHours } from './maternity.js';
+import { loadAnnualPermits, applyAnnualPermits } from './timesheet-permits.js';
 import { json, localDate, addDays, nowOf } from './util.js';
 import { can, employeeScope, ACTIONS } from './authz.js';
 import { tzOf } from './close.js';
@@ -64,13 +65,14 @@ export function registerInsightRoutes(add, { bad, forbidden }) {
     }
 
     applyMatHours(daysBy, await loadMaternityMap(db, emps.results.map((e) => e.id)));
+    applyAnnualPermits(daysBy, await loadAnnualPermits(db, null, first, last));
 
     const byFunder = new Map();
     const problems = [];
     let total = 0;
     for (const e of emps.results) {
       const al = allocBy.get(e.id) || [];
-      const ts = buildTimesheet({ year, month, days: daysBy.get(e.id) || {}, allocations: al, dayHours, config });
+      const ts = buildTimesheet({ year, month, days: daysBy.get(e.id) || {}, allocations: al, dayHours, config, toleranceMinutes: settings.toleranceMinutes });
       const worked = ts.funders.reduce((s, f) => s + f.total, 0);
       if (al.length === 0) {
         if ((daysBy.get(e.id) && Object.values(daysBy.get(e.id)).some((d) => d.workedHours > 0)) || false) problems.push({ id: e.id, code: e.code, name: e.name, issue: 'عمل في الشهر بلا توزيع على مشروع', hours: Math.round(worked * 100) / 100 });

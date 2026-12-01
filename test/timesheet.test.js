@@ -395,3 +395,42 @@ test('workedHoursOf: يوم بلا إجازة = المعتمدة، ويوم إج
   assert.equal(workedHoursOf({ approvedHours: 6.5, netHours: 3, requiredHours: 6.5, leaveType: 'إجازة سنوية' }), 3);
   assert.equal(workedHoursOf({ approvedHours: 6.5, netHours: 9, requiredHours: 6.5, leaveType: 'إجازة سنوية' }), 6.5);
 });
+
+test('نقص أقل من 3 دقائق (يُعرض 0.0) لا يُسجَّل إجازة سنوية، و3 دقائق فأكثر يُسجَّل', () => {
+  const t = build({ [OCT(5)]: day('عمل', 6.47), [OCT(6)]: day('عمل', 6.45) });
+  assert.equal(at(t.annual, 5), null);
+  assert.ok(Math.abs(at(t.annual, 6) - 0.05) < 1e-9);
+});
+
+test('مع السماحية (10 دقائق): نقص حتى 10 دقائق لا يُسجَّل، و11 دقيقة تُسجَّل كاملة', () => {
+  const b = (wk) => buildTimesheet({ year: 2026, month: 10, days: { [OCT(5)]: day('عمل', wk) }, allocations: one, dayHours: 6.5, toleranceMinutes: 10 });
+  assert.equal(at(b(6.5 - 10 / 60).annual, 5), null);
+  assert.equal(at(b(6.4).annual, 5), null); // 6 دقائق
+  assert.ok(Math.abs(at(b(6.5 - 11 / 60).annual, 5) - 11 / 60) < 1e-9);
+});
+
+test('إذن مغادرة سنوي نصف ساعة بلا تسجيل خروج على البوابة: المشروع 6.0 والسنوية 0.5 والطارئة 1 = 7.5', () => {
+  const t = buildTimesheet({ year: 2026, month: 10, days: { [OCT(5)]: { dayType: 'عمل', approvedHours: 6.5, permitAnnualHours: 0.5 } }, allocations: one, dayHours: 6.5, toleranceMinutes: 10 });
+  assert.equal(at(t.funders[0], 5), 6);
+  assert.equal(at(t.annual, 5), 0.5);
+  assert.equal(at(t.emergency, 5), 1);
+  assert.equal(at(t.total, 5), 7.5);
+  // وإن سُجّل الخروج فعلاً وأُعفي اليوم من العجز (المعتمدة 6.5) فالنتيجة نفسها، وبلا إعفاء (المعتمدة 6.0) كذلك
+  const t2 = buildTimesheet({ year: 2026, month: 10, days: { [OCT(5)]: { dayType: 'عمل', approvedHours: 6.0, permitAnnualHours: 0.5 } }, allocations: one, dayHours: 6.5, toleranceMinutes: 10 });
+  assert.equal(at(t2.funders[0], 5), 6);
+  assert.equal(at(t2.annual, 5), 0.5);
+});
+
+test('API التايم شيت: إذن مغادرة سنوي معتمد يظهر إجازةً سنوية في يومه، والمعلّق أو بغرض آخر لا يظهر', async () => {
+  const { env, hr } = await world();
+  const db = env.DB;
+  const req = (purpose, status, minutes) => db.prepare(
+    "INSERT INTO requests (employee_id, kind, purpose, from_date, to_date, from_time, to_time, minutes, status, request_date, created_by) VALUES (2, 'exit', ?, '2026-10-01', '2026-10-01', '13:00', '13:30', ?, ?, '2026-10-01', 'hr@nawaculture.org')",
+  ).bind(purpose, minutes, status).run();
+  await req('annual', 'approved', 30);
+  await req('annual', 'pending', 60);
+  await req('other', 'approved', 45);
+  const ts = (await q(env, hr.cookie, 'month=2026-10&employees=2')).body.timesheet ?? (await q(env, hr.cookie, 'month=2026-10&employees=2')).body.sheets[0].timesheet;
+  assert.equal(ts.annual.values[0], 0.5);
+  assert.equal(ts.funders[0].values[0] + ts.funders[1].values[0], 6);
+});

@@ -155,3 +155,30 @@ test('عدد استعلامات جدول الأرصدة ثابت وصغير مه
   assert.equal(r.body.employees.length, 34);
   assert.ok(env.DB.queries <= 12, `استعلامات: ${env.DB.queries}`);
 });
+
+test('أذونات المغادرة السنوية: كل ما يكتمل يوماً (6.5 ساعة) يُخصم يوماً من الرصيد السنوي، والباقي ساعات تنتظر', async () => {
+  const { db, env, u } = await world();
+  await put(env, u.hr, '/api/balances', { year: 2026, employeeIds: [2], items: { annual: 21 } });
+  const permit = (date, minutes, status = 'approved', purpose = 'annual') => db.prepare(
+    "INSERT INTO requests (employee_id, kind, purpose, from_date, to_date, from_time, to_time, minutes, status, request_date, created_by) VALUES (2, 'exit', ?, ?, ?, '11:00', '14:00', ?, ?, ?, 'hr@nawaculture.org')",
+  ).bind(purpose, date, date, minutes, status, date).run();
+  // ثلاثة أيام × 3 ساعات = 9 ساعات = يوم كامل (6.5) + 2.5 ساعة
+  for (const d of ['2026-10-04', '2026-10-05', '2026-10-06']) await permit(d, 180);
+  await permit('2026-10-07', 60, 'approved', 'other'); // غرض آخر لا يُخصم
+  const a = (await row(env, u.hr, 2)).balances.annual;
+  assert.equal(a.used, 1);
+  assert.equal(a.remaining, 20);
+  assert.equal(a.permitHours, 9);
+  assert.equal(a.permitDays, 1);
+  assert.equal(a.permitRestHours, 2.5);
+  // إذن معلّق بـ 4 ساعات يُكمل يوماً ثانياً: يظهر معلّقاً
+  await permit('2026-10-08', 240, 'pending');
+  assert.equal((await row(env, u.hr, 2)).balances.annual.pending, 1);
+  // ورصيد الموظف نفسه (في نموذج الطلب) يطابق
+  const own = await get(env, u.emp2, '/api/balances?year=2026');
+  assert.equal(own.body.employees.find((e) => e.id === 2).balances.annual.used, 1);
+  const { employeeBalance } = await import('../src/worker/balances.js');
+  const { mergeRules } = await import('../src/engine/requests.js');
+  const it = (await employeeBalance(db, 2, 2026, mergeRules(null))).find((x) => x.purpose === 'annual');
+  assert.deepEqual([it.used, it.pending, it.remaining, it.permitRestHours], [1, 1, 20, 2.5]);
+});

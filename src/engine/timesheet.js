@@ -25,7 +25,8 @@ import { isSpecialLeave } from './special-leaves.js';
 export const TIMESHEET_DAY_HOURS = 7.5; // F الافتراضي = 6.5 + 1
 export const MAX_FUNDER_ROWS = 6;
 export const EMERGENCY_HOURS = 1; // X الافتراضي
-export const SHORTFALL_EPS = 0.001;
+// أدنى نقص يُسجَّل إجازة سنوية حين لا تُمرَّر سماحية: ما دونه يُعرض «0.0» بمنزلة عشرية واحدة
+export const SHORTFALL_EPS = 0.05;
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -114,7 +115,12 @@ const orNull = (total) => (total === 0 ? null : total);
  * @param {number} p.dayHours                   ساعات الدوام اليومي الرسمي (6.5)
  * @param {object} [p.config]                   ناتج mergeTimesheetConfig (بلا إعداد = الافتراضي 6.5 + 1)
  */
-export function buildTimesheet({ year, month, days, allocations, dayHours, config = null }) {
+/**
+ * toleranceMinutes (سماحية الدوام من الإعدادات، قرار 1 ديسمبر 2026): نقص اليوم الذي لا يتجاوزها لا يُسجَّل إجازة سنوية،
+ * وما تجاوزها يُسجَّل كاملاً (11 دقيقة = 0.18). بلا قيمة يُتجاهل فقط ما دون SHORTFALL_EPS.
+ */
+export function buildTimesheet({ year, month, days, allocations, dayHours, config = null, toleranceMinutes = null }) {
+  const minShort = Number.isFinite(toleranceMinutes) && toleranceMinutes > 0 ? toleranceMinutes / 60 + 1e-9 : null;
   const dim = daysInMonth(year, month);
   const first = `${year}-${pad(month)}-01`;
   const last = `${year}-${pad(month)}-${pad(dim)}`;
@@ -133,7 +139,10 @@ export function buildTimesheet({ year, month, days, allocations, dayHours, confi
 
   dates.forEach((date, i) => {
     const row = days[date] || null;
-    const wk = row ? num(row.workedHours ?? row.approvedHours) : 0;
+    // إذن مغادرة/تأخير بغرض سنوي: ساعاته ليست دواماً ولو لم يُسجَّل الخروج على البوابة؛ يُقتطع من دوام اليوم فيظهر فرقه إجازةً سنوية
+    const pa = row ? num(row.permitAnnualHours) : 0;
+    const wk0 = row ? num(row.workedHours ?? row.approvedHours) : 0;
+    const wk = pa > 0 ? Math.max(0, Math.min(wk0, dayHours - pa)) : wk0;
     const dt = row ? row.dayType : '';
     const leave = row?.leaveType || '';
     const isSick = leave.includes('مرض');
@@ -155,7 +164,8 @@ export function buildTimesheet({ year, month, days, allocations, dayHours, confi
     if (row && dt === 'عمل' && !row.exceptional && !isSick && !isMat) {
       if (wk > 0) {
         const short = hf.attendance - worked - mh;
-        annual[i] = short > SHORTFALL_EPS ? short : null;
+        // الإذن السنوي يُقيَّد دائماً (موثَّق)، والسماحية تخص النقص غير المبرَّر فقط
+        annual[i] = (pa > 0 && short > SHORTFALL_EPS) || (minShort !== null ? short > minShort : short >= SHORTFALL_EPS - 1e-9) ? short : null;
       } else annual[i] = hf.full;
     }
     if (row && isSick) sick[i] = hf.full;

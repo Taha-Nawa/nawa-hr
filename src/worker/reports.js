@@ -4,6 +4,7 @@
  */
 import { json } from './util.js';
 import { loadMaternityMap, applyMatHours } from './maternity.js';
+import { loadAnnualPermits, applyAnnualPermits } from './timesheet-permits.js';
 import { loadWorkSettings } from './settings.js';
 import { toMin } from '../engine/attendance.js';
 import { workedHoursOf, buildTimesheet, daysInMonth, mergeTimesheetConfig } from '../engine/timesheet.js';
@@ -94,6 +95,7 @@ export async function timesheetReport({ db, user, url }) {
   }
 
   applyMatHours(daysBy, await loadMaternityMap(db, ids));
+  applyAnnualPermits(daysBy, await loadAnnualPermits(db, ids, first, last));
 
   const sheets = emps.map((e) => ({
     employee: {
@@ -104,7 +106,7 @@ export async function timesheetReport({ db, user, url }) {
       place: e.centerEn || e.center || '',
       supervisor: e.managerLabelEn || (e.managerNameEn ? [e.managerNameEn, e.managerTitleEn].filter(Boolean).join(' – ') : ''),
     },
-    timesheet: buildTimesheet({ year, month, days: daysBy.get(e.id) || {}, allocations: allocBy.get(e.id) || [], dayHours, config }),
+    timesheet: buildTimesheet({ year, month, days: daysBy.get(e.id) || {}, allocations: allocBy.get(e.id) || [], dayHours, config, toleranceMinutes: settings.toleranceMinutes }),
   }));
   return json({ ok: true, month: `${m[1]}-${m[2]}`, approver: approver?.nameEn || '', sheets });
 }

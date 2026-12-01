@@ -46,6 +46,9 @@ export default async function render() {
     dept = deptSel.value;
   }
 
+  // أذونات سنوية: ساعاتها تُجمع وكل يوم مكتمل يُخصم، والباقي يُعرض ساعات
+  const permitNote = (b) => (b.permitHours ? h('small', { class: 'bal-sub', title: 'أذونات مغادرة/تأخير بغرض سنوي: كل ما يكتمل منها يوم دوام يُخصم يوماً' },
+    `أذونات ${b.permitHours} س${b.permitDays ? ` (خُصم ${fmtDays(b.permitDays)})` : ''}${b.permitRestHours ? ` · ${b.permitRestHours} س لم تكتمل يوماً` : ''}`) : null);
   const cell = (b) => {
     if (b.total === null) {
       return h('td', { class: 'num' }, h('span', { class: 'muted' }, 'بلا رصيد'), b.used || b.pending ? h('small', { class: 'bal-sub' }, `مستهلك ${fmtDays(b.used)}${b.pending ? ` · معلّق ${fmtDays(b.pending)}` : ''}`) : null);
@@ -56,7 +59,8 @@ export default async function render() {
     return h('td', { class: 'num' },
       h('div', { class: 'bal-main' }, h('strong', null, fmtDays(b.remaining)), h('span', { class: 'muted' }, ` من ${fmtDays(b.total)}`)),
       bar,
-      h('small', { class: 'bal-sub' }, `مستهلك ${fmtDays(b.used)}${b.pending ? ` · معلّق ${fmtDays(b.pending)}` : ''}${b.source === 'default' ? ' · افتراضي' : ''}`));
+      h('small', { class: 'bal-sub' }, `مستهلك ${fmtDays(b.used)}${b.pending ? ` · معلّق ${fmtDays(b.pending)}` : ''}${b.source === 'default' ? ' · افتراضي' : ''}`),
+      permitNote(b));
   };
 
   const aggCell = (a) => {

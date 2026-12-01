@@ -9,6 +9,25 @@ import { json, localDate } from './util.js';
 import { can, employeeScope } from './authz.js';
 import { tzOf } from './close.js';
 import { PURPOSES } from '../engine/requests.js';
+import { loadWorkSettings, validateWorkSettings } from './settings.js';
+import { officialHours } from '../engine/attendance.js';
+
+/**
+ * أذونات المغادرة/التأخير بغرض «اعتيادي (سنوي)» تُجمع ساعاتها في السنة، وكل ما يكتمل منها يوماً (ساعات الدوام الرسمي) يُخصم يوماً
+ * من رصيد الإجازة السنوية، والباقي يُعرض ساعاتٍ تنتظر الاكتمال (قرار 1 ديسمبر 2026). المعلّقة تُعرض بالطريقة نفسها فوق المعتمدة.
+ */
+async function dayMinutesOf(db) {
+  const s = await loadWorkSettings(db);
+  return s ? Math.round(officialHours(s) * 60) : 390;
+}
+export function permitDays(approvedMin, pendingMin, dayMin) {
+  const a = Math.max(0, approvedMin || 0);
+  const p = Math.max(0, pendingMin || 0);
+  const used = Math.floor(a / dayMin);
+  return { used, pending: Math.floor((a + p) / dayMin) - used, hours: round2(a / 60), restHours: round2((a - used * dayMin) / 60) };
+}
+const PERMIT_SQL = `SELECT employee_id AS id, status, SUM(minutes) AS m FROM requests
+  WHERE kind IN ('exit', 'late') AND purpose = 'annual' AND status IN ('approved', 'pending') AND from_date BETWEEN ?1 AND ?2`;
 
 const PURPOSE_KEYS = Object.keys(PURPOSES);
 const MAX_EMPLOYEES = 500;
@@ -28,25 +47,37 @@ const numbered = (sql, from) => {
  * rules: ناتج mergeRules. يُرجع [] إن لم يكن لأي غرض رصيد.
  */
 export async function employeeBalance(db, employeeId, year, rules) {
+  // استعلامان فقط (يُستدعى في مسارات لها ميزانية استعلامات): أيام الإجازات ودقائق الأذونات السنوية معاً، ومعها إعداد الدوام لطول اليوم
   const [personal, used] = await Promise.all([
     db.prepare('SELECT purpose, days FROM leave_balances WHERE employee_id = ? AND year = ?').bind(employeeId, year).all(),
     db
       .prepare(
-        `SELECT purpose, status, SUM(days) AS days FROM requests
-         WHERE employee_id = ? AND kind = 'leave' AND mission = 0 AND status IN ('approved', 'pending') AND from_date BETWEEN ? AND ?
+        `SELECT purpose, status, SUM(CASE WHEN kind = 'leave' THEN days ELSE 0 END) AS days, SUM(CASE WHEN kind = 'leave' THEN 0 ELSE minutes END) AS m,
+                (SELECT value FROM settings WHERE key = 'work') AS work
+         FROM requests
+         WHERE employee_id = ? AND status IN ('approved', 'pending') AND from_date BETWEEN ? AND ?
+           AND ((kind = 'leave' AND mission = 0) OR (kind IN ('exit', 'late') AND purpose = 'annual'))
          GROUP BY purpose, status`,
       )
       .bind(employeeId, `${year}-01-01`, `${year}-12-31`)
       .all(),
   ]);
+  let dayMin = 390;
+  try {
+    const w = used.results[0]?.work ? JSON.parse(used.results[0].work) : null;
+    if (w && validateWorkSettings(w)) dayMin = Math.round(officialHours(w) * 60);
+  } catch { /* الافتراضي */ }
   const own = new Map(personal.results.map((r) => [r.purpose, r.days]));
   const sum = (st, p) => round2(used.results.filter((r) => r.status === st && r.purpose === p).reduce((a, r) => a + r.days, 0));
+  const pm = (st) => used.results.filter((r) => r.status === st && r.purpose === 'annual').reduce((a, r) => a + (r.m || 0), 0);
+  const pd = permitDays(pm('approved'), pm('pending'), dayMin);
   const items = [];
   for (const purpose of PURPOSE_KEYS) {
     const total = own.has(purpose) ? own.get(purpose) : rules.entitlement[purpose];
     if (total === undefined) continue;
-    const approved = sum('approved', purpose);
-    items.push({ purpose, total, source: own.has(purpose) ? 'personal' : 'default', used: approved, pending: sum('pending', purpose), remaining: round2(total - approved) });
+    const extra = purpose === 'annual' ? pd : null;
+    const approved = round2(sum('approved', purpose) + (extra ? extra.used : 0));
+    items.push({ purpose, total, source: own.has(purpose) ? 'personal' : 'default', used: approved, pending: round2(sum('pending', purpose) + (extra ? extra.pending : 0)), remaining: round2(total - approved), ...(extra && extra.hours ? { permitHours: extra.hours, permitDays: extra.used, permitRestHours: extra.restHours } : {}) });
   }
   return items;
 }
@@ -70,7 +101,7 @@ export function registerBalanceRoutes(add, kit) {
     const year = raw === null ? Number(localDate(tzOf(env)).slice(0, 4)) : Number(raw);
     if (!validYear(year)) return bad('السنة غير صالحة');
     const scope = employeeScope(user, 'e');
-    const [rules, emps, bal, reqs] = await Promise.all([
+    const [rules, emps, bal, reqs, permits, dayMin] = await Promise.all([
       loadRules(db),
       db
         .prepare(
@@ -96,7 +127,15 @@ export function registerBalanceRoutes(add, kit) {
         )
         .bind(`${year}-01-01`, `${year}-12-31`, ...scope.params)
         .all(),
+      db.prepare(`${PERMIT_SQL} GROUP BY employee_id, status`).bind(`${year}-01-01`, `${year}-12-31`).all(),
+      dayMinutesOf(db),
     ]);
+    const permitBy = new Map();
+    for (const r of permits.results) {
+      const cur = permitBy.get(r.id) || { approved: 0, pending: 0 };
+      cur[r.status] += r.m;
+      permitBy.set(r.id, cur);
+    }
 
     const own = new Map(); // `${id}:${purpose}` -> days
     for (const r of bal.results) own.set(`${r.id}:${r.purpose}`, r.days);
@@ -113,14 +152,16 @@ export function registerBalanceRoutes(add, kit) {
       for (const purpose of PURPOSE_KEYS) {
         const has = own.has(`${e.id}:${purpose}`);
         const total = has ? own.get(`${e.id}:${purpose}`) : rules.entitlement[purpose];
-        const used = round2(pick('approved', purpose).reduce((a, r) => a + r.days, 0));
-        const pending = round2(pick('pending', purpose).reduce((a, r) => a + r.days, 0));
+        const pmt = purpose === 'annual' && permitBy.has(e.id) ? permitDays(permitBy.get(e.id).approved, permitBy.get(e.id).pending, dayMin) : null;
+        const used = round2(pick('approved', purpose).reduce((a, r) => a + r.days, 0) + (pmt ? pmt.used : 0));
+        const pending = round2(pick('pending', purpose).reduce((a, r) => a + r.days, 0) + (pmt ? pmt.pending : 0));
         balances[purpose] = {
           total: total === undefined ? null : total,
           source: total === undefined ? null : has ? 'personal' : 'default',
           used,
           pending,
           remaining: total === undefined ? null : round2(total - used),
+          ...(pmt && pmt.hours ? { permitHours: pmt.hours, permitDays: pmt.used, permitRestHours: pmt.restHours } : {}),
         };
       }
       const count = (status) => pick(status).reduce((a, r) => a + r.n, 0);
