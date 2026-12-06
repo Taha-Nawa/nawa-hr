@@ -120,7 +120,7 @@ export default async function render() {
     const stale = data.projects.reduce((s, p) => s + p.stale, 0);
     clear(kpis).append(
       h('div', { class: 'pj-kpi red' }, h('span', { class: 'pj-kpi-l' }, 'المشاريع النشطة'), h('b', { class: 'pj-kpi-v' }, String(act.length)), h('span', { class: 'pj-kpi-h' }, `من أصل ${data.projects.length} في السجل`)),
-      h('div', { class: 'pj-kpi gold' }, h('span', { class: 'pj-kpi-l' }, 'التحميل الفعلي على المشاريع'), h('b', { class: 'pj-kpi-v' }, num(fte)), h('span', { class: 'pj-kpi-h' }, `${people} تحميلاً حالياً لموظفين على رأس عملهم`)),
+      h('div', { class: 'pj-kpi gold' }, h('span', { class: 'pj-kpi-l' }, 'التحميل الفعلي على المشاريع'), h('b', { class: 'pj-kpi-v' }, num(fte)), h('span', { class: 'pj-kpi-h' }, 'مجموع نسب الموظفين الحاليين: ما يعادل موظفين بدوام كامل')),
       h('div', { class: 'pj-kpi' }, h('span', { class: 'pj-kpi-l' }, 'العقود السارية'), h('b', { class: 'pj-kpi-v' }, String(act.reduce((s, p) => s + p.contractsLive, 0))), h('span', { class: 'pj-kpi-h' }, 'على المشاريع النشطة')),
       stale ? h('div', { class: 'pj-kpi warn' }, h('span', { class: 'pj-kpi-l' }, 'توزيعات تحتاج إغلاقاً'), h('b', { class: 'pj-kpi-v' }, String(stale)), h('span', { class: 'pj-kpi-h' }, 'لموظفين انتهت خدمتهم')) : null);
   }
@@ -149,7 +149,7 @@ export default async function render() {
 
   function drawTools() {
     const n = (v) => data.projects.filter((p) => (v === 'all' || p.status === v) && matches(p)).length;
-    tools.replaceChildren(
+    tools.replaceChildren(...[
       h('div', { class: 'pl-search' }, icon('search'), h('input', { type: 'search', placeholder: 'ابحث باسم المشروع أو الممول أو أي اسم يظهر في العقود', 'aria-label': 'بحث', value: q,
         oninput: (e) => { q = e.target.value.trim(); drawTools(); drawGrid(); const i = tools.querySelector('input'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } })),
       h('div', { class: 'pj-pills', role: 'group' }, [['active', 'النشطة'], ['closed', 'المغلقة'], ['all', 'الكل']].map(([v, t]) => h('button', {
@@ -160,7 +160,7 @@ export default async function render() {
           const map = byId();
           mergeDialog({ items: [...picked].map((id) => map.get(id)).filter(Boolean), onDone: () => { picked.clear(); load(); } });
         } }, 'دمج المحدد'),
-        h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => { picked.clear(); drawTools(); drawGrid(); } }, 'إلغاء التحديد')) : null);
+        h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => { picked.clear(); drawTools(); drawGrid(); } }, 'إلغاء التحديد')) : null].filter(Boolean));
   }
 
   function stat(label, value, href) {
