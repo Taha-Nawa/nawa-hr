@@ -697,7 +697,10 @@ add('GET', '/api/day', async ({ db, user, url }) => {
     )
     .bind(date, ...scope.params)
     .all();
-  return json({ ok: true, date, rows: r.results });
+  // ساعات الدوام (بداية ونهاية وسماح) لتعرف اللوحة: هل الدوام جارٍ أم انتهى، ومتى يُعدّ الوصول تأخراً. ليست بيانات حساسة.
+  const w = await loadWorkSettings(db);
+  const work = w ? { start: w.start, end: w.end, toleranceMinutes: w.toleranceMinutes } : null;
+  return json({ ok: true, date, work, rows: r.results });
 });
 
 // ---------------------------------------------------------------- العطل الرسمية
