@@ -10,36 +10,52 @@
 import { clip, randomToken, json } from './util.js';
 import { ROLES } from './authz.js';
 
+/** الأقسام الرئيسية التي تتبعها الأنظمة (المعرّفات ثابتة، والأسماء تظهر في البوابة). */
 export const CATEGORIES = [
-  ['hr', 'الموارد البشرية والإدارة'],
-  ['proj', 'المشاريع والمتابعة'],
-  ['fin', 'المالية والمشتريات والعقود'],
-  ['media', 'التواصل والإعلام'],
-  ['know', 'المعرفة والتدريب'],
-  ['it', 'البنية التقنية'],
+  ['hr', 'الشؤون الإدارية والموارد البشرية'],
+  ['fin', 'المالية والمشتريات'],
+  ['proj', 'البرامج والمتابعة والتقييم'],
+  ['media', 'العلاقات العامة والإعلام'],
+  ['know', 'المكتبات والمعرفة'],
+  ['it', 'تكنولوجيا المعلومات'],
 ];
 const CAT_IDS = CATEGORIES.map(([id]) => id);
 export const STATUSES = ['ready', 'dev', 'doc'];
 export const MAX_APPS = 80;
+/** مفتاح الإصدار الثاني (أقسام رئيسية + بطاقات المجموعات): القائمة الأولى تبدأ من الافتراضيات الجديدة. */
+const KEY = 'portal_apps_v2';
 const MAX_EXCEPTIONS = 100;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const INTERNAL_RE = /^#\/[a-z0-9/_-]{0,80}$/;
+const MAX_LINKS = 40;
+export const KINDS = ['internal', 'external', 'group'];
 
 /** نظام الشؤون الإدارية: تطبيق داخلي ثابت لا يُحذف (يمكن تعديل وصفه وترتيبه فقط). */
 export const HR_APP = {
   id: 'hr', name: 'نظام نوى للشؤون الإدارية', desc: 'الحضور والانصراف والطلبات والإجازات والتقارير والتايم شيت والعقود.',
-  category: 'hr', kind: 'internal', url: '#/today', status: 'ready', roles: [...ROLES], allow: [], deny: [], active: true,
+  category: 'hr', kind: 'internal', url: '#/today', status: 'ready', roles: [...ROLES], allow: [], deny: [], active: true, links: [],
 };
 
-/** روابط عامة غير حساسة تظهر قبل أي تعديل. الروابط الخاصة تُضاف من الشاشة. */
+const ALL = [...ROLES];
+const STAFF = ['hr', 'director', 'admin'];
+const app = (o) => ({ desc: '', status: 'ready', allow: [], deny: [], active: true, links: [], ...o });
+
+/** القائمة الأولى. ما بعدها يُدار من شاشة «إدارة البوابة» بلا تعديل في الشيفرة. */
 export const DEFAULT_APPS = [
   HR_APP,
-  { id: 'gate', name: 'بوابة تسجيل الحضور', desc: 'صفحة جهاز المدخل في المراكز: مسح بطاقات QR للموظفين والمتطوعين ومزوّدي الخدمة.', category: 'hr', kind: 'external', url: 'https://nawa-hr.nawa-attendance.workers.dev/gate/', status: 'ready', roles: ['hr', 'director', 'admin'], allow: [], deny: [], active: true },
-  { id: 'naseej', name: 'نسيج', desc: 'نظام نوى للمتابعة والتقييم وتتبّع المشاريع: الجلسات والمستفيدون ولوحة القيادة والاستبيانات.', category: 'proj', kind: 'external', url: 'https://naseej.nawaculture.workers.dev/', status: 'ready', roles: ['hr', 'director', 'admin'], allow: [], deny: [], active: true },
-  { id: 'website', name: 'موقع نوى', desc: 'الموقع الرسمي للجمعية.', category: 'media', kind: 'external', url: 'https://nawaculture.org/', status: 'ready', roles: [...ROLES], allow: [], deny: [], active: true },
-  { id: 'facebook', name: 'صفحة نوى على فيسبوك', desc: 'الصفحة الرسمية للجمعية.', category: 'media', kind: 'external', url: 'https://www.facebook.com/NAWAAssociation', status: 'ready', roles: [...ROLES], allow: [], deny: [], active: true },
-  { id: 'instagram', name: 'نوى على إنستغرام', desc: 'الحساب الرسمي للجمعية.', category: 'media', kind: 'external', url: 'https://www.instagram.com/nawaforcultureandarts', status: 'ready', roles: [...ROLES], allow: [], deny: [], active: true },
-  { id: 'library', name: 'نظام إدارة المكتبة', desc: 'نظام المكتبة الداخلي للمراكز.', category: 'it', kind: 'external', url: 'https://lib.nawaculture.org/', status: 'ready', roles: ['hr', 'director', 'admin'], allow: [], deny: [], active: true },
+  app({ id: 'contracts', name: 'سجل عقود نوى', desc: 'العقود وصيغها وحالتها ومواعيدها، ضمن نظام الشؤون الإدارية.', category: 'hr', kind: 'internal', url: '#/contracts', roles: ['hr', 'admin'] }),
+  app({ id: 'gate', name: 'بوابة تسجيل الحضور', desc: 'صفحة جهاز المدخل في المراكز: مسح بطاقات QR للموظفين والمتطوعين ومزوّدي الخدمة.', category: 'hr', kind: 'external', url: 'https://nawa-hr.nawa-attendance.workers.dev/gate/', roles: STAFF }),
+  app({ id: 'accessline', name: 'NAWA Management System', desc: 'نظام إدارة نوى المستضاف لدى أكسس لاين.', category: 'hr', kind: 'external', url: 'https://nawa.accessline.ps/', roles: STAFF }),
+  app({ id: 'po', name: 'طلب شراء / خدمة', desc: 'النموذج الذكي ثنائي اللغة: حساب تلقائي وتفقيط عربي وإنجليزي وطباعة بصفحة A4.', category: 'fin', kind: 'external', url: 'https://claude.ai/artifact/RUuaAdRXz9EVviEYiPAhFs', roles: ['admin'] }),
+  app({ id: 'naseej', name: 'نسيج', desc: 'نظام نوى للمتابعة والتقييم وتتبّع المشاريع: الجلسات والمستفيدون ولوحة القيادة والاستبيانات.', category: 'proj', kind: 'external', url: 'https://naseej.nawaculture.workers.dev/', roles: STAFF }),
+  app({ id: 'online', name: 'نوى على الإنترنت', desc: 'الموقع الرسمي وكل صفحات نوى على منصات التواصل في مكان واحد.', category: 'media', kind: 'group', url: '#/portal/app/online', roles: ALL, links: [
+    { name: 'موقع نوى', url: 'https://nawaculture.org/', desc: 'الموقع الرسمي للجمعية' },
+    { name: 'فيسبوك', url: 'https://www.facebook.com/NAWAAssociation', desc: 'الصفحة الرسمية' },
+    { name: 'إنستغرام', url: 'https://www.instagram.com/nawaforcultureandarts', desc: 'الحساب الرسمي' },
+    { name: 'لينكدإن', url: 'https://www.linkedin.com/company/nawaassociation', desc: 'صفحة الجمعية' },
+    { name: 'يوتيوب', url: 'https://www.youtube.com/channel/UC94E2HA3AY6BeX4PE_r5ZBQ', desc: 'قناة الجمعية' },
+  ] }),
+  app({ id: 'library', name: 'نظام إدارة المكتبة', desc: 'نظام المكتبة الداخلي للمراكز.', category: 'know', kind: 'external', url: 'https://lib.nawaculture.org/', roles: STAFF }),
 ];
 
 const norm = (e) => String(e || '').trim().toLowerCase();
@@ -50,6 +66,7 @@ export function visibleTo(user, app) {
   const email = norm(user.email);
   if (app.deny.includes(email)) return false;
   if (app.allow.includes(email)) return true;
+  if (app.id === 'contracts' && user.contracts === 1) return true; // من مُنح «يدير العقود» بالاسم في نظام الشؤون الإدارية
   return app.roles.includes(user.role);
 }
 
@@ -89,8 +106,8 @@ export function validateApps(input) {
     if (seen.has(id)) id = randomToken(5);
     seen.add(id);
     const isHr = id === HR_APP.id;
-    const kind = isHr ? 'internal' : a?.kind === 'internal' ? 'internal' : 'external';
-    const url = isHr ? HR_APP.url : cleanUrl(kind, a?.url);
+    const kind = isHr ? 'internal' : KINDS.includes(a?.kind) ? a.kind : 'external';
+    const url = isHr ? HR_APP.url : kind === 'group' ? `#/portal/app/${id}` : cleanUrl(kind, a?.url);
     if (!url) return { error: kind === 'internal' ? `التطبيق ${n}: المسار الداخلي يجب أن يبدأ بـ #/` : `التطبيق ${n}: يجب أن يكون الرابط عنوان https صالحاً` };
     const category = CAT_IDS.includes(a?.category) ? a.category : null;
     if (!category) return { error: `التطبيق ${n}: التصنيف غير معروف` };
@@ -100,8 +117,19 @@ export function validateApps(input) {
     if (allow.error) return allow;
     const deny = cleanEmails(a?.deny, n, 'الاستبعاد');
     if (deny.error) return deny;
+    let links = [];
+    if (kind === 'group') {
+      if (!Array.isArray(a?.links)) return { error: `التطبيق ${n}: قائمة الروابط مطلوبة` };
+      if (a.links.length > MAX_LINKS) return { error: `التطبيق ${n}: الحد الأقصى ${MAX_LINKS} رابطاً` };
+      for (const [j, l] of a.links.entries()) {
+        const ln = clip(l?.name, 80);
+        const lu = cleanUrl('external', l?.url);
+        if (!ln || !lu) return { error: `التطبيق ${n}، الرابط ${j + 1}: الاسم ورابط https صالح مطلوبان` };
+        links.push({ name: ln, url: lu, desc: clip(l?.desc, 200) || '' });
+      }
+    }
     apps.push({
-      id, name, desc: clip(a?.desc, 300) || '', category, kind, url, status,
+      id, name, desc: clip(a?.desc, 300) || '', category, kind, url, status, links,
       roles: [...new Set(a.roles)], allow: allow.emails, deny: deny.emails,
       active: isHr ? true : a?.active !== false,
     });
@@ -111,7 +139,7 @@ export function validateApps(input) {
 }
 
 export async function loadApps(db) {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = 'portal_apps'").first();
+  const row = await db.prepare(`SELECT value FROM settings WHERE key = '${KEY}'`).first();
   if (!row) return DEFAULT_APPS;
   try {
     return validateApps(JSON.parse(row.value)).apps ?? DEFAULT_APPS;
@@ -140,8 +168,8 @@ export function registerPortalRoutes(add, kit) {
     const v = validateApps(body.apps);
     if (v.error) return bad(v.error);
     await db.batch([
-      db.prepare("INSERT INTO settings (key, value) VALUES ('portal_apps', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')").bind(JSON.stringify(v.apps)),
-      auditStmt(db, user, 'portal.update', 'settings', 'portal_apps', { count: v.apps.length }),
+      db.prepare(`INSERT INTO settings (key, value) VALUES ('${KEY}', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`).bind(JSON.stringify(v.apps)),
+      auditStmt(db, user, 'portal.update', 'settings', KEY, { count: v.apps.length }),
     ]);
     return json({ ok: true, apps: v.apps });
   });

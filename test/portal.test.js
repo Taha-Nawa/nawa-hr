@@ -62,6 +62,9 @@ test('بلا قائمة محفوظة: الافتراضيات بحسب الدور
   assert.equal(emp.body.canManage, false);
   assert.ok(emp.body.apps.some((a) => a.id === 'hr'));
   assert.ok(!emp.body.apps.some((a) => a.id === 'naseej'), 'نسيج للإدارة افتراضياً');
+  const online = emp.body.apps.find((a) => a.id === 'online');
+  assert.equal(online.kind, 'group');
+  assert.ok(online.links.length >= 5, 'بطاقة «نوى على الإنترنت» تحمل روابطها للموظف');
 });
 
 test('الحفظ ثم القراءة: الخادم يفلتر ولا يرسل ما لا يحق رؤيته ولا قوائم الاستثناء', async () => {
@@ -89,4 +92,17 @@ test('الحفظ للمسؤول فقط ويُسجَّل في التدقيق', as
   assert.equal(rows.results.length, 1);
   const bad = await call(env, 'PUT', '/api/portal', { cookie: u.admin.cookie, body: { apps: [{ name: 'x', category: 'it', url: 'http://x.org', roles: [] }] } });
   assert.equal(bad.status, 400);
+});
+
+test('بطاقة المجموعة: روابط https فقط، ومسارها يُحسب من معرّفها', () => {
+  const ok = validateApps([{ id: 'grp', name: 'مجموعة', kind: 'group', category: 'media', roles: [], links: [{ name: 'أ', url: 'https://example.org/a' }] }]);
+  assert.equal(ok.apps.find((a) => a.id === 'grp').url, '#/portal/app/grp');
+  assert.ok(validateApps([{ name: 'م', kind: 'group', category: 'media', roles: [], links: [{ name: 'أ', url: 'javascript:x' }] }]).error);
+  assert.ok(validateApps([{ name: 'م', kind: 'group', category: 'media', roles: [] }]).error, 'قائمة الروابط مطلوبة');
+});
+
+test('سجل العقود يظهر لمن مُنح «يدير العقود» بالاسم أيّاً كان دوره', () => {
+  const c = DEFAULT_APPS.find((a) => a.id === 'contracts');
+  assert.equal(visibleTo({ role: 'employee', email: 'e@x.org' }, c), false);
+  assert.equal(visibleTo({ role: 'employee', email: 'e@x.org', contracts: 1 }, c), true);
 });
