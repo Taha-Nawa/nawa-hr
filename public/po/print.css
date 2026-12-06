@@ -1,0 +1,6 @@
+/* معاينة النموذج المعتمد داخل شاشة الطلب في البوابة: الورقة وحدها على خلفية بيضاء، بلا أدوات (يتحكم بها النظام). */
+html, body { background: #fff !important; }
+.toolbar, #nawaMergeHint, .add-row, .rowdel, .del-col, #nawaDd, #nawaTrToast, .nmc { display: none !important; }
+.page-wrap { padding: 8px 0 24px !important; }
+.sheet { box-shadow: none !important; }
+textarea, input { cursor: default; }

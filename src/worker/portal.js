@@ -47,7 +47,7 @@ export const DEFAULT_APPS = [
   app({ id: 'contracts', name: 'سجل عقود نوى', desc: 'العقود وصيغها وحالتها ومواعيدها، ضمن نظام الشؤون الإدارية.', category: 'hr', kind: 'internal', url: '#/contracts', roles: ['hr', 'admin'] }),
   app({ id: 'gate', name: 'بوابة تسجيل الحضور', desc: 'صفحة جهاز المدخل في المراكز: مسح بطاقات QR للموظفين والمتطوعين ومزوّدي الخدمة.', category: 'hr', kind: 'external', url: 'https://nawa-hr.nawa-attendance.workers.dev/gate/', roles: STAFF }),
   app({ id: 'accessline', name: 'NAWA Management System', desc: 'نظام متابعة وتقييم وتتبّع مشاريع شبيه بنسيج، نسخة طوّرتها جهة خارجية (أكسس لاين).', category: 'proj', kind: 'external', url: 'https://nawa.accessline.ps/', roles: STAFF }),
-  app({ id: 'po', name: 'طلب شراء / خدمة', desc: 'طلبات الشراء بالنموذج المعتمد: تعبئة تلقائية من بياناتك، ومسودات محفوظة يتابعها مسؤولك المباشر، وتفقيط وطباعة A4.', category: 'fin', kind: 'internal', url: '/po/', status: 'dev', roles: ALL }),
+  app({ id: 'po', name: 'طلب شراء / خدمة', desc: 'طلبات الشراء بالنموذج المعتمد: تعبئة تلقائية من بياناتك، ومسودات محفوظة يتابعها مسؤولك المباشر، وتفقيط وطباعة A4.', category: 'fin', kind: 'internal', url: '#/po', status: 'dev', roles: ALL }),
   app({ id: 'naseej', name: 'نسيج', desc: 'نظام نوى للمتابعة والتقييم وتتبّع المشاريع: الجلسات والمستفيدون ولوحة القيادة والاستبيانات.', category: 'proj', kind: 'external', url: 'https://naseej.nawaculture.workers.dev/', roles: STAFF }),
   app({ id: 'online', name: 'نوى على الإنترنت', desc: 'الموقع الرسمي وكل صفحات نوى على منصات التواصل في مكان واحد.', category: 'media', kind: 'group', url: '#/portal/app/online', roles: ALL, links: [
     { name: 'موقع نوى', url: 'https://nawaculture.org/', desc: 'الموقع الرسمي للجمعية' },
@@ -145,7 +145,7 @@ export async function loadApps(db) {
   try {
     const apps = validateApps(JSON.parse(row.value)).apps ?? DEFAULT_APPS;
     // بطاقة طلب الشراء القديمة (صفحة claude.ai) تُستبدل بالتطبيق الداخلي مع إبقاء من يراها
-    return apps.map((a) => (a.id === 'po' && a.kind === 'external' && a.url.startsWith('https://claude.ai/') ? { ...a, kind: 'internal', url: '/po/', desc: DEFAULT_APPS.find((d) => d.id === 'po').desc } : a));
+    return apps.map((a) => (a.id === 'po' && (a.url.startsWith('https://claude.ai/') || a.url === '/po/') ? { ...a, kind: 'internal', url: '#/po', desc: DEFAULT_APPS.find((d) => d.id === 'po').desc } : a));
   } catch {
     return DEFAULT_APPS;
   }

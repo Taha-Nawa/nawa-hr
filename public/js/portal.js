@@ -21,10 +21,12 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* الت�
 const star = () => h('img', { src: '/img/star.svg', alt: '', class: 'pt-star' });
 
 // ---------------------------------------------------------------- الإطار المشترك
-function frame(root, me, { title, canManage, data, onSignOut, onCat }) {
+export function frame(root, me, { title, canManage, data, onSignOut, onCat, links }) {
   const dark = lsGet(THEME_KEY) === 'dark';
-  const nav = h('nav', { class: 'pt-nav', 'aria-label': 'الأقسام' });
-  if (data) {
+  const nav = h('nav', { class: 'pt-nav', 'aria-label': links ? 'التنقل' : 'الأقسام' });
+  if (links) { // صفحات تطبيق داخل البوابة (مثل طلب الشراء): روابطه بدل الأقسام
+    nav.append(...links.map((l) => h('a', { href: l.href, class: 'pt-navlink', 'aria-current': l.on ? 'page' : null }, h('span', null, l.label))));
+  } else if (data) {
     const apps = data.apps.filter((a) => a.active !== false);
     nav.append(...[['all', 'الكل'], ...data.categories].map(([id, label]) => {
       const n = id === 'all' ? apps.length : apps.filter((a) => a.category === id).length;

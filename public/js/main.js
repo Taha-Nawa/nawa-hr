@@ -10,6 +10,7 @@ import { showLogin as renderLogin } from './login-ui.js';
 import './pwa.js';
 import { withPhoto } from './avatar.js';
 import { renderPortal, renderPortalAdmin, renderPortalGroup } from './portal.js';
+import { renderPoList, renderPoEdit, renderPoSettings } from './po.js';
 
 const ROLE_LABEL = { employee: 'موظف', manager: 'مدير مباشر', hr: 'موارد بشرية', director: 'مدير عام', admin: 'مسؤول النظام' };
 const ALL = ['employee', 'manager', 'hr', 'director', 'admin'];
@@ -257,6 +258,17 @@ async function route() {
   const current = () => (location.hash.replace(/^#\/?/, '') || 'portal').split('?')[0];
   const path = current();
   // البوابة: الصفحة الأولى بعد الدخول، خارج إطار نظام الشؤون الإدارية
+  // طلب الشراء: تطبيق داخل البوابة بإطارها
+  const poRoute = path.match(/^po(?:\/(new|settings|\d{1,9}))?$/);
+  if (poRoute) {
+    mode = 'portal';
+    const opt = { onSignOut: signOut };
+    if (!poRoute[1]) await renderPoList(root, me, opt);
+    else if (poRoute[1] === 'settings') await renderPoSettings(root, me, opt);
+    else await renderPoEdit(root, me, { ...opt, id: poRoute[1] });
+    window.scrollTo(0, 0);
+    return;
+  }
   const group = path.match(/^portal\/app\/([A-Za-z0-9_-]{1,40})$/);
   if (path === 'portal' || path === 'portal/manage' || group) {
     mode = 'portal';

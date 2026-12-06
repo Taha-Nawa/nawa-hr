@@ -109,9 +109,11 @@ test('طلب الشراء: سياسته الخاصة محصورة بمسار /po
   assert.match(po, /! Content-Security-Policy/);
   assert.doesNotMatch(po, /unsafe-eval/);
   assert.match(po, /connect-src 'self' https:\/\/api\.mymemory\.translated\.net;/);
-  assert.match(po, /frame-ancestors 'none'/);
-  const form = read('po/form.html');
+  assert.match(po, /frame-ancestors 'self'/, 'المعاينة تُعرض داخل شاشة النظام فقط');
+  assert.match(po, /X-Frame-Options: SAMEORIGIN/);
+  const form = read('po/print.html');
   assert.doesNotMatch(form, /ناريمان|Faleet|Bohisi|Reem Al/, 'لا أسماء موظفين في المستودع العلني');
   assert.match(form, /<script id="nawaListsSeed" type="application\/json">\{\}<\/script>/, 'لا قوائم مشاريع في المستودع العلني');
-  assert.match(form, /src="\/po\/po-bridge\.js"/);
+  assert.match(form, /src="\/po\/po-print\.js"/);
+  assert.match(read('po/po-print.js'), /e\.origin !== location\.origin/, 'لا يقبل رسائل من موقع آخر');
 });
