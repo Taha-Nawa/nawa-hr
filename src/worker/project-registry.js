@@ -151,12 +151,14 @@ export function registerProjectRoutes(add, { bad, forbidden, notFound, readJson,
     const p = (await listProjects(db, today(env))).find((x) => x.id === id);
     if (!p) return notFound('المشروع');
     const own = (col) => `(trim(${col}) = ?1 COLLATE NOCASE OR EXISTS (SELECT 1 FROM project_aliases a WHERE a.project_id = ?2 AND a.alias = trim(${col})))`;
-    const allocations = (await db.prepare(`SELECT ep.employee_id AS employeeId, e.code, e.name, e.job_title AS jobTitle, e.status AS employeeStatus,
+    const allocations = (await db.prepare(`SELECT ep.employee_id AS employeeId, e.code, e.name, e.job_title AS jobTitle, e.status AS employeeStatus, e.photo_url AS photo,
         ep.share, ep.from_date AS "from", ep.to_date AS "to"
       FROM employee_projects ep JOIN employees e ON e.id = ep.employee_id WHERE ep.project_id = ? ORDER BY e.name, ep.from_date`).bind(id).all()).results;
     const ids = [...new Set(allocations.map((a) => a.employeeId))];
-    const others = ids.length ? (await db.prepare(`SELECT employee_id AS employeeId, funder, share, from_date AS "from", to_date AS "to" FROM employee_projects
-      WHERE employee_id IN (SELECT value FROM json_each(?1)) AND (project_id IS NULL OR project_id <> ?2) ORDER BY from_date`).bind(JSON.stringify(ids), id).all()).results : [];
+    const others = ids.length ? (await db.prepare(`SELECT ep.employee_id AS employeeId, ep.funder, ep.share, ep.from_date AS "from", ep.to_date AS "to",
+        q.id AS projectId, q.name_ar AS nameAr, q.donor
+      FROM employee_projects ep LEFT JOIN projects q ON q.id = ep.project_id
+      WHERE ep.employee_id IN (SELECT value FROM json_each(?1)) AND (ep.project_id IS NULL OR ep.project_id <> ?2) ORDER BY ep.from_date`).bind(JSON.stringify(ids), id).all()).results : [];
     const providers = (await db.prepare(`SELECT x.id, x.code, x.name, x.service, x.contract_start AS "from", x.contract_end AS "to", x.active, c.name AS center
       FROM providers x LEFT JOIN centers c ON c.id = x.center_id WHERE ${own('x.project')} ORDER BY x.contract_end DESC, x.name`).bind(p.name, id).all()).results;
     const volunteers = (await db.prepare(`SELECT x.id, x.name, x.active, c.name AS center FROM volunteers x LEFT JOIN centers c ON c.id = x.center_id
