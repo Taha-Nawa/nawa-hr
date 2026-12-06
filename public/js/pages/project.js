@@ -77,7 +77,7 @@ export default async function render({ params }) {
     for (let y = +axStart.slice(0, 4); y <= +axEnd.slice(0, 4); y++) if (`${y}-01-01` >= axStart) ticks.push(y);
     return h('div', { class: 'pj-axis' },
       ticks.map((y) => styled(h('span', { class: 'pj-tick' }, String(y)), { insetInlineStart: `${pos(`${y}-01-01`)}%` })),
-      showToday ? styled(h('span', { class: 'pj-tick today' }, 'اليوم'), { insetInlineStart: `${pos(today)}%` }) : null);
+      null);
   }
 
   function track(e) {
@@ -121,7 +121,7 @@ export default async function render({ params }) {
         h('div', { class: 'pj-row pj-head' }, h('span', null, 'الموظف'), axis(), h('span', { class: 'pj-c' }, 'النسبة')),
         rows.map((e) => h('article', { class: `pj-row ${e.phase}` },
           h('a', { class: 'pj-who', href: `#/employees/${e.employeeId}` },
-            e.photo ? h('img', { class: 'pj-av', src: e.photo, alt: '', loading: 'lazy' }) : h('span', { class: 'pj-av' }, initials(e.name)),
+            e.photo ? h('img', { class: 'pj-av', src: e.photo, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (ev) => ev.target.replaceWith(h('span', { class: 'pj-av' }, initials(e.name))) }) : h('span', { class: 'pj-av' }, initials(e.name)),
             h('span', { class: 'pj-who-t' }, h('b', null, e.name),
               h('small', null, [e.jobTitle, e.code].filter(Boolean).join(' · '), e.employeeStatus !== 'active' ? ' · انتهت خدمته' : ''))),
           h('div', { class: 'pj-time' }, track(e),
