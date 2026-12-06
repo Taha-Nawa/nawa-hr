@@ -116,7 +116,7 @@ export default async function render({ params }) {
   function drawEmployees() {
     const rows = all.filter((e) => empFilter === 'all' || e.phases.has(empFilter));
     return [
-      stale.length ? h('div', { class: 'pj-alert', role: 'note' }, h('b', null, `${stale.length} ${stale.length === 1 ? 'موظف انتهت خدمته' : 'موظفين انتهت خدمتهم'} وما زال توزيعه على المشروع مفتوحاً. `),
+      stale.length ? h('div', { class: 'pj-alert', role: 'note' }, h('b', null, stale.length === 1 ? 'موظف واحد انتهت خدمته وما زال توزيعه على المشروع مفتوحاً. ' : `${stale.length} موظفين انتهت خدمتهم وما زال توزيعهم على المشروع مفتوحاً. `),
         'لا يُحسبون ضمن الحاليين ولا التحميل الفعلي هنا. أغلق توزيع كل منهم بتاريخ انتهاء خدمته من بطاقته حتى لا يظهر في التايم شيت والتقارير.') : null,
       h('div', { class: 'pj-bar' },
         pills(empFilter, (v) => { empFilter = v; draw(); }, [['now', 'الحاليون', count('now')], ['next', 'القادمون', count('next')], ['past', 'السابقون', count('past')], ['all', 'الكل', all.length]]),
