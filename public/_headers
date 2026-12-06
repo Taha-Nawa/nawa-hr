@@ -26,3 +26,9 @@
   Cache-Control: public, max-age=2592000
 /gate/fonts/*
   Cache-Control: public, max-age=2592000
+
+# طلب الشراء (نموذج جمعية نوى المعتمد كما هو): سكربتاته وأنماطه مضمّنة في الصفحة، ويترجم اختيارياً عبر خدمة MyMemory.
+# البيانات نفسها لا تُخدم من هنا: تأتي من /api/po بعد الدخول فقط.
+/po/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.mymemory.translated.net; frame-ancestors 'none'; base-uri 'none'; form-action 'none'

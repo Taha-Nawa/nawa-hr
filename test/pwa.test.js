@@ -101,3 +101,17 @@ test('بوابة الحضور: نتيجة التسجيل إشعار علوي ي�
   assert.match(html, /id="feed"/);
   assert.match(html, /id="cnt"/);
 });
+
+test('طلب الشراء: سياسته الخاصة محصورة بمسار /po/ ولا تسمح بـ eval ولا بمواقع غير خدمة الترجمة', () => {
+  const headers = read('_headers');
+  const po = headers.split(/\n(?=\/)/).map((b) => b.trim()).find((b) => b.startsWith('/po/*'));
+  assert.ok(po);
+  assert.match(po, /! Content-Security-Policy/);
+  assert.doesNotMatch(po, /unsafe-eval/);
+  assert.match(po, /connect-src 'self' https:\/\/api\.mymemory\.translated\.net;/);
+  assert.match(po, /frame-ancestors 'none'/);
+  const form = read('po/form.html');
+  assert.doesNotMatch(form, /ناريمان|Faleet|Bohisi|Reem Al/, 'لا أسماء موظفين في المستودع العلني');
+  assert.match(form, /<script id="nawaListsSeed" type="application\/json">\{\}<\/script>/, 'لا قوائم مشاريع في المستودع العلني');
+  assert.match(form, /src="\/po\/po-bridge\.js"/);
+});

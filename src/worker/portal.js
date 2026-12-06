@@ -26,7 +26,8 @@ export const MAX_APPS = 80;
 const KEY = 'portal_apps_v2';
 const MAX_EXCEPTIONS = 100;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const INTERNAL_RE = /^#\/[a-z0-9/_-]{0,80}$/;
+// داخل البوابة: مسار في النظام (#/…) أو صفحة من نفس الموقع (/po/). '//' يُرفض كي لا يصير رابطاً لموقع آخر.
+const INTERNAL_RE = /^(#\/[a-z0-9/_-]{0,80}|\/(?!\/)[a-z0-9/_.-]{0,80})$/;
 const MAX_LINKS = 40;
 export const KINDS = ['internal', 'external', 'group'];
 
@@ -46,7 +47,7 @@ export const DEFAULT_APPS = [
   app({ id: 'contracts', name: 'سجل عقود نوى', desc: 'العقود وصيغها وحالتها ومواعيدها، ضمن نظام الشؤون الإدارية.', category: 'hr', kind: 'internal', url: '#/contracts', roles: ['hr', 'admin'] }),
   app({ id: 'gate', name: 'بوابة تسجيل الحضور', desc: 'صفحة جهاز المدخل في المراكز: مسح بطاقات QR للموظفين والمتطوعين ومزوّدي الخدمة.', category: 'hr', kind: 'external', url: 'https://nawa-hr.nawa-attendance.workers.dev/gate/', roles: STAFF }),
   app({ id: 'accessline', name: 'NAWA Management System', desc: 'نظام متابعة وتقييم وتتبّع مشاريع شبيه بنسيج، نسخة طوّرتها جهة خارجية (أكسس لاين).', category: 'proj', kind: 'external', url: 'https://nawa.accessline.ps/', roles: STAFF }),
-  app({ id: 'po', name: 'طلب شراء / خدمة', desc: 'النموذج الذكي ثنائي اللغة: حساب تلقائي وتفقيط عربي وإنجليزي وطباعة بصفحة A4.', category: 'fin', kind: 'external', url: 'https://claude.ai/artifact/RUuaAdRXz9EVviEYiPAhFs', roles: ['admin'] }),
+  app({ id: 'po', name: 'طلب شراء / خدمة', desc: 'طلبات الشراء بالنموذج المعتمد: تعبئة تلقائية من بياناتك، ومسودات محفوظة يتابعها مسؤولك المباشر، وتفقيط وطباعة A4.', category: 'fin', kind: 'internal', url: '/po/', status: 'dev', roles: ALL }),
   app({ id: 'naseej', name: 'نسيج', desc: 'نظام نوى للمتابعة والتقييم وتتبّع المشاريع: الجلسات والمستفيدون ولوحة القيادة والاستبيانات.', category: 'proj', kind: 'external', url: 'https://naseej.nawaculture.workers.dev/', roles: STAFF }),
   app({ id: 'online', name: 'نوى على الإنترنت', desc: 'الموقع الرسمي وكل صفحات نوى على منصات التواصل في مكان واحد.', category: 'media', kind: 'group', url: '#/portal/app/online', roles: ALL, links: [
     { name: 'موقع نوى', url: 'https://nawaculture.org/', desc: 'الموقع الرسمي للجمعية' },
@@ -142,7 +143,9 @@ export async function loadApps(db) {
   const row = await db.prepare(`SELECT value FROM settings WHERE key = '${KEY}'`).first();
   if (!row) return DEFAULT_APPS;
   try {
-    return validateApps(JSON.parse(row.value)).apps ?? DEFAULT_APPS;
+    const apps = validateApps(JSON.parse(row.value)).apps ?? DEFAULT_APPS;
+    // بطاقة طلب الشراء القديمة (صفحة claude.ai) تُستبدل بالتطبيق الداخلي مع إبقاء من يراها
+    return apps.map((a) => (a.id === 'po' && a.kind === 'external' && a.url.startsWith('https://claude.ai/') ? { ...a, kind: 'internal', url: '/po/', desc: DEFAULT_APPS.find((d) => d.id === 'po').desc } : a));
   } catch {
     return DEFAULT_APPS;
   }

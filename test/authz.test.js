@@ -102,6 +102,7 @@ const WRITE = {
   mailStatus: (e, c) => call(e, 'GET', '/api/settings/mail', { cookie: c }),
   mailTest: (e, c) => call(e, 'POST', '/api/settings/mail/test', { cookie: c, body: {} }),
   putLinks: (e, c) => call(e, 'PUT', '/api/links', { cookie: c, body: { links: [{ title: 'اختبار', url: 'https://example.org/x', audience: 'staff' }] } }),
+  putPoConfig: (e, c) => call(e, 'PUT', '/api/po/config', { cookie: c, body: { config: { projects: [] } } }),
   putPortal: (e, c) => call(e, 'PUT', '/api/portal', { cookie: c, body: { apps: [{ name: 'اختبار', url: 'https://example.org/x', category: 'it', roles: ['admin'] }] } }),
 };
 
@@ -127,6 +128,7 @@ const MATRIX = {
   recompute: [403, 403, 200, 403, 200],
   putLinks: [403, 403, 403, 403, 200],
   putPortal: [403, 403, 403, 403, 200],
+  putPoConfig: [403, 403, 403, 403, 200],
   listVolunteers: [403, 403, 200, 200, 200],
   createVolunteer: [403, 403, 201, 403, 201],
   saveVolunteerMonth: [403, 403, 404, 403, 404],
@@ -160,7 +162,7 @@ for (const [action, expected] of Object.entries(MATRIX)) {
 }
 
 test('المصفوفة تغطي كل إجراءات authz.ACTIONS الفعلية (لا إجراء بلا اختبار)', () => {
-  const covered = new Set(['backup.export', 'volunteer.manage', 'volunteer.read', 'provider.manage', 'provider.read', 'gates.read', 'employee.create', 'employee.update', 'badge.manage', 'center.manage', 'settings.read', 'settings.write', 'device.manage', 'user.manage', 'audit.read', 'holiday.write', 'import.run', 'recompute.run', 'links.manage', 'portal.manage', 'balance.manage', 'emergency.manage', 'exception.manage', 'insights.read', 'header.manage', 'day.correct', 'org.read', 'employee.lifecycle', 'maternity.manage', 'special.manage', 'deputy.manage', 'announce.manage']);
+  const covered = new Set(['backup.export', 'volunteer.manage', 'volunteer.read', 'provider.manage', 'provider.read', 'gates.read', 'employee.create', 'employee.update', 'badge.manage', 'center.manage', 'settings.read', 'settings.write', 'device.manage', 'user.manage', 'audit.read', 'holiday.write', 'import.run', 'recompute.run', 'links.manage', 'portal.manage', 'po.config', 'balance.manage', 'emergency.manage', 'exception.manage', 'insights.read', 'header.manage', 'day.correct', 'org.read', 'employee.lifecycle', 'maternity.manage', 'special.manage', 'deputy.manage', 'announce.manage']);
   const uncovered = Object.keys(ACTIONS).filter((a) => !covered.has(a));
   assert.deepEqual(uncovered.sort(), []);
 });
@@ -181,7 +183,7 @@ test('لا مسار بلا مصادقة عدا الدخول وبوابة الأ�
     ['GET', '/api/me'], ['GET', '/api/employees'], ['POST', '/api/employees'], ['PATCH', '/api/employees/1'], ['GET', '/api/employees/1/days?from=2026-03-01&to=2026-03-02'],
     ['GET', '/api/centers'], ['POST', '/api/centers'], ['POST', '/api/badges'], ['POST', '/api/badges/x/revoke'], ['GET', '/api/settings'], ['PUT', '/api/settings/work'], ['GET', '/api/devices'], ['POST', '/api/devices'],
     ['POST', '/api/devices/DEV-01/rotate'], ['POST', '/api/devices/DEV-01/deactivate'], ['GET', '/api/users'], ['POST', '/api/users'], ['PATCH', '/api/users/1'], ['GET', '/api/audit'],
-    ['GET', '/api/day?date=2026-03-02'], ['GET', '/api/holidays?year=2026'], ['PUT', '/api/holidays'], ['POST', '/api/recompute'], ['POST', '/api/import/employees'], ['POST', '/api/import/badges'], ['GET', '/api/employees/1/badges'], ['POST', '/api/import/movements'], ['GET', '/api/links'], ['PUT', '/api/links'], ['GET', '/api/portal'], ['PUT', '/api/portal'],
+    ['GET', '/api/day?date=2026-03-02'], ['GET', '/api/holidays?year=2026'], ['PUT', '/api/holidays'], ['POST', '/api/recompute'], ['POST', '/api/import/employees'], ['POST', '/api/import/badges'], ['GET', '/api/employees/1/badges'], ['POST', '/api/import/movements'], ['GET', '/api/links'], ['PUT', '/api/links'], ['GET', '/api/portal'], ['PUT', '/api/portal'], ['GET', '/api/po'], ['POST', '/api/po'], ['GET', '/api/po/1'], ['PUT', '/api/po/1'], ['GET', '/api/po/config'], ['GET', '/api/po/prefill'],
   ];
   for (const [m, p] of paths) {
     const r = await call(env, m, p, { body: m === 'GET' ? undefined : {} });

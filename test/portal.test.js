@@ -46,6 +46,8 @@ test('التحقق: نظام الشؤون الإدارية لا يُحذف ول�
   }
   assert.ok(validateApps([{ name: 'x', kind: 'internal', category: 'it', url: 'javascript:x', roles: [] }]).error);
   assert.ok(!validateApps([{ name: 'x', kind: 'internal', category: 'it', url: '#/contracts', roles: [] }]).error);
+  assert.ok(!validateApps([{ name: 'x', kind: 'internal', category: 'it', url: '/po/', roles: [] }]).error, 'صفحة من نفس الموقع');
+  assert.ok(validateApps([{ name: 'x', kind: 'internal', category: 'it', url: '//evil.example/', roles: [] }]).error, 'لا روابط لمواقع أخرى بـ //');
   assert.ok(validateApps([{ name: 'x', category: 'غير', url: 'https://example.org/', roles: [] }]).error, 'تصنيف غير معروف');
   assert.ok(validateApps([{ name: 'x', category: 'it', url: 'https://example.org/', roles: ['guard'] }]).error, 'دور غير معروف');
   assert.ok(validateApps([{ name: 'x', category: 'it', url: 'https://example.org/', roles: [], allow: ['ليس بريداً'] }]).error);
