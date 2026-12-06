@@ -148,7 +148,8 @@ export function dashboard({ user, today, onPick = () => {}, onCenter = () => {} 
 
   function redraw() { drawHero(); drawAtt(); drawToday(); drawWatch(); drawCenters(); drawAlerts(); }
 
-  el.append(hero, attBox, h('div', { class: 'dg-grid' }, todayCard, watchCard), centersCard, alertsCard);
+  // البطاقات في شبكة واحدة يختار عدد أعمدتها العرض المتاح (والمراكز بطاقة فيها)، والتنبيهات قائمة بعرض الصفحة تحتها
+  el.append(hero, attBox, h('div', { class: 'dg-grid' }, todayCard, watchCard, centersCard), alertsCard);
   redraw();
 
   // البيانات المساندة تصل متفرقة ولا تعطّل اللوحة إن تعذّرت

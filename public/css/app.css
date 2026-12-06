@@ -130,7 +130,7 @@ a { color: var(--red); text-underline-offset: 3px; }
 .who-name { font-weight: 700; overflow-wrap: anywhere; }
 .who-role { color: var(--muted); margin-bottom: 4px; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--red); cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.main { padding: 26px clamp(16px, 3vw, 40px) 60px; min-width: 0; max-width: 1280px; }
+.main { padding: 26px clamp(16px, 2.4vw, 44px) 60px; min-width: 0; }
 .main:focus { outline: none; }
 .page { display: flex; flex-direction: column; gap: 18px; }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
@@ -1040,7 +1040,7 @@ table.team { border-collapse: separate; border-spacing: 0; font-size: 0.74rem; w
 /* ---- «لم يسجّلوا الانصراف»: أيقونة جانبية + درج (لوحة اليوم) ---- */
 .uc-root { display: contents; }
 .uc-tab {
-  position: fixed; left: 0; top: 42%; z-index: 40; width: 54px; padding: 9px 4px 7px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  position: fixed; left: 0; top: 96px; z-index: 40; width: 54px; padding: 9px 4px 7px; display: flex; flex-direction: column; align-items: center; gap: 3px;
   background: var(--surface); color: var(--ink-2); border: 1px solid var(--line); border-left: 0; border-radius: 0 14px 14px 0; box-shadow: var(--shadow);
   font: inherit; font-size: 0.62rem; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; touch-action: manipulation;
 }
@@ -1085,7 +1085,8 @@ table.team { border-collapse: separate; border-spacing: 0; font-size: 0.74rem; w
 .uc-empty .ic { width: 20px; height: 20px; flex: none; }
 @media (prefers-reduced-motion: reduce) { .uc-drawer, .uc-drawer.open { transition: none; } }
 @media (max-width: 860px) {
-  .uc-tab { top: 38%; width: 50px; }
+  .uc-tab { top: 64px; width: 44px; padding: 7px 3px; }
+  .uc-tab .uc-tab-l { display: none; }
   .uc-drawer { width: 100vw; }
 }
 
@@ -1914,7 +1915,6 @@ button.oc-sum:disabled { opacity: 0.5; cursor: default; }
 .prj-row-acts { white-space: nowrap; display: flex; gap: 6px; }
 
 /* ============ صفحة المشروع ============ */
-.pj { max-width: 1180px; }
 .pj-hero { position: relative; background: linear-gradient(135deg, var(--surface) 0%, var(--paper) 100%); border: 1px solid var(--line); border-radius: 18px; padding: 18px 22px 16px; box-shadow: var(--shadow); overflow: hidden; }
 .pj-hero::after { content: ""; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; width: 5px; background: linear-gradient(var(--red), var(--gold)); }
 .pj-back { font-size: .82rem; color: var(--muted); text-decoration: none; }
@@ -2062,3 +2062,15 @@ a.pl-stat:hover { background: var(--red-soft); }
 .pl-foot { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line-2); padding-top: 8px; }
 .pl-acts { display: flex; gap: 6px; }
 @media (max-width: 520px) { .pl-grid { grid-template-columns: 1fr; } .pl-stats { grid-template-columns: repeat(2, 1fr); } }
+
+/* ============ التجاوب مع كل العروض (قرار 6 ديسمبر 2026) ============
+   لا حد أقصى لعرض المحتوى: الشبكات تختار عدد أعمدتها من المساحة المتاحة لها نفسها (auto-fill/auto-fit)،
+   فطيّ القائمة الجانبية أو تكبير النافذة يضيف أعمدة بدل ترك فراغ. يُقيَّد فقط طول السطر المقروء. */
+.page-head .sub, .page > p, .field-hint { max-width: 110ch; }
+.dg-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; }
+.dg-grid > [hidden] { display: none; }
+.dg-atts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+.pj-kpis { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.pl-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.pj-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.form-grid { max-width: 1400px; }
