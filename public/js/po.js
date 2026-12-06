@@ -326,6 +326,7 @@ export async function renderPoSettings(root, me, { onSignOut }) {
   draw();
   clear(main).append(
     h('div', { class: 'po-bar' }, h('span', { class: 'muted' }, 'يرى كل موظف مشاريعه فقط (حسب توزيع المشاريع) وبنودها.'),
+      h('a', { class: 'pt-btn ghost', href: '/po/budget-template.xlsx', download: 'قالب موازنة مشروع - بوابة النوى.xlsx' }, 'تنزيل قالب الموازنة (Excel)'),
       h('button', { type: 'button', class: 'pt-btn gold', onclick: async () => {
         try { const x = await put('/api/po/config', { config: cfg }); Object.assign(cfg, x.config); toast('حُفظت الإعدادات'); draw(); } catch (e) { toast(e.message, 'err'); }
       } }, 'حفظ الإعدادات')),
