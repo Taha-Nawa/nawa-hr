@@ -10,6 +10,9 @@ const PHASE = { now: ['حالي', 'chip-present'], past: ['منتهٍ', 'chip-ab
 const short = (s, n = 48) => (s && s.length > n ? `${s.slice(0, n)}…` : s);
 const dayNum = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 864e5;
 
+// سياسة أمان المحتوى تمنع خاصية style المكتوبة نصاً؛ الضبط عبر CSSOM مسموح
+const styled = (el, props) => { Object.assign(el.style, props); return el; };
+
 /** شريط زمني: كل صف موظف، وكل فترة على المشروع قطعة بنسبتها، وخط «اليوم». */
 function timeline(rows, today) {
   if (!rows.length) return null;
@@ -25,18 +28,17 @@ function timeline(rows, today) {
     if (!byEmp.has(r.employeeId)) byEmp.set(r.employeeId, { name: r.name, id: r.employeeId, segs: [] });
     byEmp.get(r.employeeId).segs.push(r);
   }
-  const now = today >= start && today <= end ? h('i', { class: 'tl-today', style: `inset-inline-start:${pos(today)}`, title: `اليوم ${dmy(today)}` }) : null;
+  const now = () => (today >= start && today <= end ? styled(h('i', { class: 'tl-today', title: `اليوم ${dmy(today)}` }), { insetInlineStart: pos(today) }) : null);
   return h('div', { class: 'tl', role: 'img', 'aria-label': 'الفترات الزمنية للموظفين على المشروع' },
     h('div', { class: 'tl-row tl-axis' }, h('span', { class: 'tl-name' }),
-      h('div', { class: 'tl-track' }, years.map((y) => h('span', { class: 'tl-year', style: `inset-inline-start:${pos(`${y}-01-01`)}` }, String(y))))),
+      h('div', { class: 'tl-track' }, years.map((y) => styled(h('span', { class: 'tl-year' }, String(y)), { insetInlineStart: pos(`${y}-01-01`) })))),
     [...byEmp.values()].map((e) => h('div', { class: 'tl-row' },
       h('a', { class: 'tl-name', href: `#/employees/${e.id}` }, e.name),
-      h('div', { class: 'tl-track' }, now,
-        e.segs.map((s) => h('span', {
+      h('div', { class: 'tl-track' }, now(),
+        e.segs.map((s) => styled(h('span', {
           class: `tl-seg ${phaseOf(s.from, s.to, today)}`,
-          style: `inset-inline-start:${pos(s.from)};width:calc(${pos(s.to)} - ${pos(s.from)} + 3px)`,
           title: `${pct(s.share)} من ${dmy(s.from)} إلى ${dmy(s.to)}`,
-        }, s.share < 1 ? pct(s.share) : ''))))));
+        }, s.share < 1 ? pct(s.share) : ''), { insetInlineStart: pos(s.from), width: `calc(${pos(s.to)} - ${pos(s.from)} + 3px)` }))))));
 }
 
 /** ما قبل الفترة وما بعدها وما يتزامن معها للموظف نفسه على مشاريع أخرى */
