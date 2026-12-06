@@ -91,6 +91,9 @@ function mergeDialog({ items, onDone }) {
       } }, 'دمج في الاسم المختار'))) });
 }
 
+const num = (n) => new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 2 }).format(n || 0);
+const donorShort = (d) => (d ? (d.match(/\(([A-Za-z]{2,10})\)/)?.[1] || d) : '');
+
 export default async function render() {
   let data = { projects: [], similar: [], canManage: false };
   let q = '';
@@ -98,18 +101,28 @@ export default async function render() {
   const picked = new Set();
   const dismissed = readDismissed();
 
-  const head = h('header', { class: 'page-head' });
-  const review = h('section', { class: 'card prj-review' });
-  const tools = h('div', { class: 'tools' });
-  const box = h('div', { class: 'table-wrap' });
+  const head = h('header', { class: 'pl-head' });
+  const kpis = h('div', { class: 'pj-kpis' });
+  const review = h('section', { class: 'pl-review' });
+  const tools = h('div', { class: 'pl-tools' });
+  const grid = h('div', { class: 'pl-grid' });
 
   const byId = () => new Map(data.projects.map((p) => [p.id, p]));
 
   function drawHead() {
     head.replaceChildren(
       h('div', null, h('h1', null, 'المشاريع'),
-        h('p', { class: 'sub' }, 'سجل واحد لكل مشاريع النوى: يُختار منه في توزيع الموظفين، وتُبنى عليه الموازنات وطلبات الشراء.')),
+        h('p', { class: 'sub' }, 'سجل واحد لكل مشاريع النوى: منه يُختار في توزيع الموظفين، وعليه تُبنى الموازنات وطلبات الشراء.')),
       data.canManage ? h('button', { type: 'button', class: 'btn btn-primary', onclick: () => projectDialog({ onDone: load }) }, icon('plus'), 'مشروع جديد') : null);
+    const act = data.projects.filter((p) => p.status === 'active');
+    const people = act.reduce((s, p) => s + p.current, 0);
+    const fte = act.reduce((s, p) => s + p.fte, 0);
+    const stale = data.projects.reduce((s, p) => s + p.stale, 0);
+    clear(kpis).append(
+      h('div', { class: 'pj-kpi red' }, h('span', { class: 'pj-kpi-l' }, 'المشاريع النشطة'), h('b', { class: 'pj-kpi-v' }, String(act.length)), h('span', { class: 'pj-kpi-h' }, `من أصل ${data.projects.length} في السجل`)),
+      h('div', { class: 'pj-kpi gold' }, h('span', { class: 'pj-kpi-l' }, 'التحميل الفعلي على المشاريع'), h('b', { class: 'pj-kpi-v' }, num(fte)), h('span', { class: 'pj-kpi-h' }, `${people} تحميلاً حالياً لموظفين على رأس عملهم`)),
+      h('div', { class: 'pj-kpi' }, h('span', { class: 'pj-kpi-l' }, 'العقود السارية'), h('b', { class: 'pj-kpi-v' }, String(act.reduce((s, p) => s + p.contractsLive, 0))), h('span', { class: 'pj-kpi-h' }, 'على المشاريع النشطة')),
+      stale ? h('div', { class: 'pj-kpi warn' }, h('span', { class: 'pj-kpi-l' }, 'توزيعات تحتاج إغلاقاً'), h('b', { class: 'pj-kpi-v' }, String(stale)), h('span', { class: 'pj-kpi-h' }, 'لموظفين انتهت خدمتهم')) : null);
   }
 
   function drawReview() {
@@ -118,57 +131,78 @@ export default async function render() {
     review.hidden = !groups.length;
     if (!groups.length) return;
     clear(review).append(
-      h('h2', null, `أسماء متشابهة تحتاج مراجعتك (${groups.length})`),
-      h('p', { class: 'small muted' }, 'النظام يقترح فقط ولا يدمج شيئاً وحده. إن كانت المجموعة مشروعاً واحداً كُتب بطرق مختلفة فادمجها، وإن كانت مشاريع مختلفة فعلاً اضغط «ليست مكررة».'),
+      h('div', { class: 'pl-review-h' }, h('b', null, `أسماء متشابهة تحتاج مراجعتك (${groups.length})`),
+        h('span', { class: 'small muted' }, 'النظام يقترح فقط ولا يدمج شيئاً وحده.')),
       h('ul', { class: 'prj-groups' }, groups.map((g) => {
         const items = g.map((id) => map.get(id)).filter(Boolean);
         return h('li', { class: 'prj-group' },
-          h('div', { class: 'prj-names' }, items.map((p) => h('span', { class: 'chip', dir: 'auto', title: usage(p) }, p.name, h('small', null, ` (${total(p)})`)))),
+          h('div', { class: 'prj-names' }, items.map((p) => h('span', { class: 'chip', dir: 'auto', title: usage(p) }, p.name))),
           data.canManage ? h('div', { class: 'prj-acts' },
             h('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: () => mergeDialog({ items, onDone: load }) }, 'مراجعة ودمج'),
             h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => { dismissed.add(groupKey(g)); saveDismissed(dismissed); drawReview(); } }, 'ليست مكررة')) : null);
       })));
   }
 
-  const visible = () => data.projects.filter((p) => (st === 'all' || p.status === st)
-    && (!q || [p.name, p.name_ar, p.donor].some((x) => x && x.toLowerCase().includes(q.toLowerCase()))));
+  const matches = (p) => !q || [p.name, p.name_ar, p.donor, ...(p.aliases || [])].some((x) => x && x.toLowerCase().includes(q.toLowerCase()));
+  const visible = () => data.projects.filter((p) => (st === 'all' || p.status === st) && matches(p))
+    .sort((a, b) => b.current - a.current || total(b) - total(a) || a.name.localeCompare(b.name));
 
   function drawTools() {
-    const mergeBtn = h('button', { type: 'button', class: 'btn', disabled: picked.size < 2, onclick: () => {
-      const map = byId();
-      mergeDialog({ items: [...picked].map((id) => map.get(id)).filter(Boolean), onDone: () => { picked.clear(); load(); } });
-    } }, `دمج المحدد${picked.size ? ` (${picked.size})` : ''}`);
+    const n = (v) => data.projects.filter((p) => (v === 'all' || p.status === v) && matches(p)).length;
     tools.replaceChildren(
-      h('input', { type: 'search', class: 'search', placeholder: 'بحث بالاسم أو الممول', 'aria-label': 'بحث', value: q, oninput: (e) => { q = e.target.value.trim(); drawTable(); } }),
-      h('select', { 'aria-label': 'الحالة', onchange: (e) => { st = e.target.value; drawTable(); } },
-        [['active', 'النشطة'], ['closed', 'المغلقة'], ['all', 'الكل']].map(([v, t]) => h('option', { value: v, selected: st === v }, t))),
-      data.canManage ? mergeBtn : null);
+      h('div', { class: 'pl-search' }, icon('search'), h('input', { type: 'search', placeholder: 'ابحث باسم المشروع أو الممول أو أي اسم يظهر في العقود', 'aria-label': 'بحث', value: q,
+        oninput: (e) => { q = e.target.value.trim(); drawTools(); drawGrid(); const i = tools.querySelector('input'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } })),
+      h('div', { class: 'pj-pills', role: 'group' }, [['active', 'النشطة'], ['closed', 'المغلقة'], ['all', 'الكل']].map(([v, t]) => h('button', {
+        type: 'button', class: `pj-pill${st === v ? ' on' : ''}`, 'aria-pressed': String(st === v), onclick: () => { st = v; drawTools(); drawGrid(); },
+      }, t, h('span', { class: 'pj-pill-n' }, String(n(v)))))),
+      data.canManage && picked.size ? h('div', { class: 'pl-picked' }, h('span', null, `محدد: ${picked.size}`),
+        h('button', { type: 'button', class: 'btn btn-sm btn-primary', disabled: picked.size < 2, onclick: () => {
+          const map = byId();
+          mergeDialog({ items: [...picked].map((id) => map.get(id)).filter(Boolean), onDone: () => { picked.clear(); load(); } });
+        } }, 'دمج المحدد'),
+        h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => { picked.clear(); drawTools(); drawGrid(); } }, 'إلغاء التحديد')) : null);
   }
 
-  function drawTable() {
+  function stat(label, value, href) {
+    const inner = [h('b', null, value), h('span', null, label)];
+    return href ? h('a', { class: 'pl-stat', href }, ...inner) : h('div', { class: 'pl-stat' }, ...inner);
+  }
+
+  function card(p) {
+    const href = `#/projects/${p.id}`;
+    const sel = picked.has(p.id);
+    return h('article', { class: `pl-card${p.status === 'closed' ? ' closed' : ''}${sel ? ' picked' : ''}` },
+      h('div', { class: 'pl-card-top' },
+        p.donor ? h('span', { class: 'pj-donor', dir: 'auto', title: p.donor }, donorShort(p.donor)) : h('span', { class: 'pl-nodonor' }, 'الممول غير محدد'),
+        h('span', { class: `pj-badge ${p.status === 'active' ? 'live' : 'off'}` }, p.status === 'active' ? 'نشط' : 'مغلق'),
+        data.canManage ? h('label', { class: 'pl-pick', title: 'تحديد للدمج' }, h('input', { type: 'checkbox', checked: sel, 'aria-label': `تحديد ${p.name} للدمج`,
+          onchange: (e) => { if (e.target.checked) picked.add(p.id); else picked.delete(p.id); drawTools(); drawGrid(); } })) : null),
+      h('a', { class: 'pl-title', href, dir: 'auto' }, p.name_ar || p.name),
+      p.name_ar ? h('p', { class: 'pl-en', dir: 'ltr', lang: 'en', title: p.name }, p.name) : null,
+      h('div', { class: 'pl-stats' },
+        stat('موظف حالياً', String(p.current), href),
+        stat('التحميل الفعلي', num(p.fte), href),
+        stat('عقد ساري', String(p.contractsLive), href),
+        stat('مزوّد خدمة فعّال', String(p.providersLive), href)),
+      p.stale ? h('div', { class: 'pj-warn pl-warn' }, `${p.stale} توزيع مفتوح لموظف انتهت خدمته`) : null,
+      h('div', { class: 'pl-foot' },
+        h('span', { class: 'small muted' }, p.start_date || p.end_date ? `${p.start_date || '…'} ← ${p.end_date || '…'}` : 'مدة المشروع غير محددة',
+          p.aliases?.length ? ` · ${p.aliases.length} ${p.aliases.length === 1 ? 'اسم بديل' : 'أسماء بديلة'}` : ''),
+        h('div', { class: 'pl-acts' },
+          data.canManage ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => projectDialog({ p, onDone: load }) }, 'تعديل') : null,
+          h('a', { class: 'btn btn-sm', href }, 'التفاصيل'))));
+  }
+
+  function drawGrid() {
     const rows = visible();
-    if (!rows.length) { clear(box).append(h('p', { class: 'muted' }, 'لا مشاريع مطابقة.')); return; }
-    clear(box).append(h('table', { class: 'tbl' },
-      h('thead', null, h('tr', null,
-        data.canManage ? h('th', null, h('span', { class: 'sr-only' }, 'تحديد')) : null,
-        ['الاسم المعتمد', 'الاسم بالعربية', 'الممول', 'الموظفون الحاليون', 'الاستخدام', 'الحالة', ''].map((t) => h('th', null, t)))),
-      h('tbody', null, rows.map((p) => h('tr', null,
-        data.canManage ? h('td', null, h('input', { type: 'checkbox', 'aria-label': `تحديد ${p.name}`, checked: picked.has(p.id), onchange: (e) => { if (e.target.checked) picked.add(p.id); else picked.delete(p.id); drawTools(); } })) : null,
-        h('td', { dir: 'auto' }, h('a', { class: 'prj-link', href: `#/projects/${p.id}` }, h('b', null, p.name)), p.aliases?.length ? h('div', { class: 'small muted', title: p.aliases.join('\n') }, `ويُعرف أيضاً بـ ${p.aliases.length} ${p.aliases.length === 1 ? 'اسم' : 'أسماء'} أخرى`) : null),
-        h('td', null, p.name_ar || '—'),
-        h('td', { dir: 'auto' }, p.donor || '—'),
-        h('td', { class: 'num' }, p.current ? h('a', { href: `#/projects/${p.id}`, title: 'عرض الموظفين وفتراتهم' }, String(p.current)) : '—'),
-        h('td', { class: 'small' }, total(p) ? h('a', { href: `#/projects/${p.id}`, title: 'عرض التفاصيل' }, usage(p)) : usage(p)),
-        h('td', null, h('span', { class: `chip ${p.status === 'active' ? 'chip-present' : 'chip-absent'}` }, p.status === 'active' ? 'نشط' : 'مغلق')),
-        h('td', { class: 'prj-row-acts' }, h('a', { class: 'btn btn-sm', href: `#/projects/${p.id}` }, 'عرض'),
-          data.canManage ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => projectDialog({ p, onDone: load }) }, 'تعديل') : null))))));
+    clear(grid).append(...(rows.length ? rows.map(card) : [h('div', { class: 'pj-empty' }, q ? 'لا مشاريع تطابق البحث.' : 'لا مشاريع في هذا التصنيف.')]));
   }
 
   async function load() {
     try {
       data = await get('/api/projects');
     } catch (e) {
-      clear(box).append(h('div', { class: 'notice notice-err' }, e.message));
+      clear(grid).append(h('div', { class: 'notice notice-err' }, e.message));
       return;
     }
     const ids = new Set(data.projects.map((p) => p.id));
@@ -176,10 +210,10 @@ export default async function render() {
     drawHead();
     drawReview();
     drawTools();
-    drawTable();
+    drawGrid();
   }
 
-  const page = h('div', { class: 'page' }, head, review, tools, box);
+  const page = h('div', { class: 'page pj' }, head, kpis, review, tools, grid);
   await load();
   return page;
 }

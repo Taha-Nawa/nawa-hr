@@ -106,7 +106,14 @@ const owns = (col) => `(trim(${col}) = p.name OR EXISTS (SELECT 1 FROM project_a
 const LIST_SQL = `SELECT p.id, p.name, p.name_ar, p.donor, p.start_date, p.end_date, p.status, p.notes, p.updated_at,
   (SELECT json_group_array(a.alias) FROM project_aliases a WHERE a.project_id = p.id) AS aliases,
   (SELECT COUNT(DISTINCT ep.employee_id) FROM employee_projects ep WHERE ep.project_id = p.id) AS employees,
-  (SELECT COUNT(DISTINCT ep.employee_id) FROM employee_projects ep WHERE ep.project_id = p.id AND ep.to_date >= ?1 AND ep.from_date <= ?1) AS current,
+  (SELECT COUNT(DISTINCT ep.employee_id) FROM employee_projects ep JOIN employees e ON e.id = ep.employee_id AND e.status = 'active'
+    WHERE ep.project_id = p.id AND ep.to_date >= ?1 AND ep.from_date <= ?1) AS current,
+  (SELECT COALESCE(SUM(ep.share), 0) FROM employee_projects ep JOIN employees e ON e.id = ep.employee_id AND e.status = 'active'
+    WHERE ep.project_id = p.id AND ep.to_date >= ?1 AND ep.from_date <= ?1) AS fte,
+  (SELECT COUNT(*) FROM employee_projects ep JOIN employees e ON e.id = ep.employee_id AND e.status <> 'active'
+    WHERE ep.project_id = p.id AND ep.to_date >= ?1) AS stale,
+  (SELECT COUNT(*) FROM contracts x WHERE ${owns('x.project')} AND x.d_from <= ?1 AND x.d_to >= ?1) AS contractsLive,
+  (SELECT COUNT(*) FROM providers x WHERE ${owns('x.project')} AND x.active = 1) AS providersLive,
   (SELECT COUNT(*) FROM contracts x WHERE ${owns('x.project')}) AS contracts,
   (SELECT COUNT(*) FROM providers x WHERE ${owns('x.project')}) AS providers,
   (SELECT COUNT(*) FROM volunteers x WHERE ${owns('x.project')}) AS volunteers
