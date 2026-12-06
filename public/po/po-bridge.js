@@ -30,7 +30,9 @@
     + '<button type="button" id="poSave" class="po-save">حفظ كمسودة</button>'
     + '<a class="po-home" href="/#/portal">البوابة</a>';
   var tb = document.querySelector('.toolbar');
-  tb.parentNode.insertBefore(bar, tb.nextSibling);
+  // رأس واحد ثابت أعلى الصفحة: شريط الطلب (أحمر) ثم أدوات النموذج (أبيض)
+  var head = document.createElement('header'); head.className = 'po-head no-print';
+  tb.parentNode.insertBefore(head, tb); head.appendChild(bar); head.appendChild(tb);
   var titleIn = document.getElementById('poTitle'), plannedIn = document.getElementById('poPlanned'), stateEl = document.getElementById('poState');
   function state(t, cls) { stateEl.textContent = t; stateEl.className = 'po-state' + (cls ? ' ' + cls : ''); }
   document.getElementById('poSave').addEventListener('click', function () { dirty = true; save(); });

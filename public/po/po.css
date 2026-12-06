@@ -1,15 +1,63 @@
-/* طلب الشراء داخل البوابة: شريط الطلب وعلامة التعبئة التلقائية — لا شيء منها يُطبع */
-.po-bar{position:sticky;top:46px;z-index:19;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:8px 16px;background:#7d0c06;color:#fff;font:13px Arial,"Segoe UI",Tahoma,sans-serif;direction:rtl;border-bottom:3px solid #e6a901}
-.po-bar a{color:#fff;font-weight:700;text-decoration:none}
-.po-bar a:hover{text-decoration:underline}
-.po-bar label{display:inline-flex;gap:6px;align-items:center}
-.po-bar input{font:inherit;padding:5px 8px;border-radius:6px;border:1px solid #c9c9c9;color:#111;background:#fff}
-#poTitle{width:260px}
-.po-state{margin-inline-start:auto;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.14)}
-.po-state.ok{background:#1f7a44}.po-state.wait{background:#8a5a00}.po-state.err{background:#b00020}
-.po-save{font:inherit;font-weight:700;background:#e6a901;color:#2a2323;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}
-.po-home{opacity:.85}
-.po-auto{background:#eef7ee !important;box-shadow:inset 0 -2px 0 #9cc89c}
-#poToast{display:none;position:fixed;bottom:16px;inset-inline-end:16px;z-index:12000;background:#2a2323;color:#fff;padding:9px 14px;border-radius:8px;font:13px Arial,sans-serif;direction:rtl;box-shadow:0 6px 20px rgba(0,0,0,.25)}
-body.po-readonly .add-row,body.po-readonly .rowdel,body.po-readonly #addBtn,body.po-readonly .po-save,body.po-readonly #nawaMergeBtn{display:none !important}
-@media print{.po-bar,#poToast{display:none !important}.po-auto{background:transparent !important;box-shadow:none !important}}
+/* طلب الشراء داخل البوابة — شاشة بهوية البوابة (خلفية أغصان الزيتون، أحمر وذهبي، Tajawal/Cairo).
+   الورقة نفسها لا تُمس: خطوطها ومقاساتها كما في النموذج المعتمد. عند الطباعة: أبيض سادة بلا أي نقش. */
+@font-face { font-family: "Tajawal"; font-weight: 400; font-display: swap; src: url(/fonts/portal/tajawal-arabic-400-normal.woff2) format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Tajawal"; font-weight: 700; font-display: swap; src: url(/fonts/portal/tajawal-arabic-700-normal.woff2) format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Tajawal"; font-weight: 400; font-display: swap; src: url(/fonts/portal/tajawal-latin-400-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+2000-206F; }
+@font-face { font-family: "Tajawal"; font-weight: 700; font-display: swap; src: url(/fonts/portal/tajawal-latin-700-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+2000-206F; }
+@font-face { font-family: "Cairo"; font-weight: 800; font-display: swap; src: url(/fonts/portal/cairo-arabic-800-normal.woff2) format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF; }
+
+:root { --po-red: #a21008; --po-red-d: #7d0c06; --po-gold: #e6a901; --po-ink: #2a2323; --po-mut: #6f6464; --po-line: #eadfdf; --po-bg: #faf6f4; --po-ui: "Tajawal", "Segoe UI", Tahoma, sans-serif; }
+
+/* الخلفية: نفس خلفية البوابة */
+html, body { background-color: var(--po-bg) !important; background-image: url(/img/olive.svg) !important; }
+
+/* الرأس الثابت */
+.po-head { position: sticky; top: 0; z-index: 30; box-shadow: 0 6px 20px -12px rgba(60, 5, 3, .45); }
+.po-head .toolbar { position: static !important; }
+
+/* شريط الطلب */
+.po-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 20px; background: linear-gradient(90deg, var(--po-red-d), var(--po-red)); color: #fff; font: 600 14px var(--po-ui); direction: rtl; border-bottom: 3px solid var(--po-gold); }
+.po-bar a { color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .35); }
+.po-bar a:hover { background: rgba(255, 255, 255, .12); }
+.po-bar label { display: inline-flex; gap: 8px; align-items: center; font-weight: 700; }
+.po-bar input { font: 400 14px var(--po-ui); padding: 7px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .5); color: var(--po-ink); background: #fff; min-height: 38px; }
+.po-bar input:focus { outline: 3px solid var(--po-gold); outline-offset: 1px; }
+#poTitle { width: 280px; max-width: 60vw; }
+.po-state { margin-inline-start: auto; padding: 5px 14px; border-radius: 999px; background: rgba(255, 255, 255, .16); font-size: 13px; }
+.po-state.ok { background: #1f7a44; } .po-state.wait { background: #9a6a00; } .po-state.err { background: #c0392b; }
+.po-save { font: 800 14px var(--po-ui); background: var(--po-gold); color: var(--po-ink); border: 0; border-radius: 10px; padding: 8px 18px; cursor: pointer; min-height: 38px; }
+.po-save:hover { background: #f2b911; }
+
+/* أدوات النموذج: شريط أبيض بأزرار ناعمة */
+body .toolbar { background: rgba(255, 255, 255, .96) !important; color: var(--po-ink) !important; font-family: var(--po-ui) !important; font-size: 13.5px !important; padding: 9px 20px !important; gap: 8px !important; border-bottom: 1px solid var(--po-line); backdrop-filter: blur(6px); }
+body .toolbar .brand { color: var(--po-red); font-weight: 800; font-size: 15px; }
+body .toolbar .tl { color: var(--po-mut); opacity: 1; }
+body .toolbar button, body .toolbar select { font-family: var(--po-ui) !important; font-size: 13.5px !important; border: 1px solid var(--po-line) !important; background: #fff !important; color: var(--po-ink) !important; border-radius: 10px !important; padding: 7px 13px !important; min-height: 36px; transition: border-color .15s, background .15s; }
+body .toolbar button:hover, body .toolbar select:hover { border-color: var(--po-red) !important; background: #fff6f5 !important; }
+body .toolbar button.primary { background: var(--po-red) !important; border-color: var(--po-red) !important; color: #fff !important; font-weight: 700; }
+body .toolbar button.primary:hover { background: var(--po-red-d) !important; }
+body .toolbar .seg { border: 1px solid var(--po-line) !important; border-radius: 10px !important; }
+body .toolbar .seg button { border: 0 !important; border-radius: 0 !important; }
+body .toolbar .seg button.active { background: var(--po-red) !important; color: #fff !important; }
+
+/* الورقة: بطاقة فوق الخلفية */
+.page-wrap { padding: 28px 12px 70px !important; }
+.sheet { box-shadow: 0 1px 2px rgba(80, 20, 15, .08), 0 18px 40px -18px rgba(80, 20, 15, .35) !important; border-radius: 2px; }
+.add-row { font-family: var(--po-ui) !important; border-radius: 10px !important; border-color: var(--po-line) !important; background: #fff !important; padding: 7px 14px !important; }
+.add-row:hover { border-color: var(--po-red) !important; }
+
+/* علامة التعبئة التلقائية (على الشاشة فقط) */
+.po-auto { background: #eef7ee !important; box-shadow: inset 0 -2px 0 #9cc89c; }
+#poToast { display: none; position: fixed; bottom: 18px; inset-inline-end: 18px; z-index: 12000; background: var(--po-ink); color: #fff; padding: 10px 16px; border-radius: 12px; font: 14px var(--po-ui); direction: rtl; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+body.po-readonly .add-row, body.po-readonly .rowdel, body.po-readonly #addBtn, body.po-readonly .po-save, body.po-readonly #nawaMergeBtn { display: none !important; }
+
+@media (max-width: 760px) { .po-state { margin-inline-start: 0; } #poTitle { width: 100%; max-width: none; } .po-bar label { flex: 1 1 100%; } }
+
+/* الطباعة: أبيض سادة بلا نقش ولا ظلال ولا علامات */
+@media print {
+  html, body { background: #fff !important; background-image: none !important; }
+  .po-head, .po-bar, #poToast { display: none !important; }
+  .sheet { box-shadow: none !important; border-radius: 0; }
+  .page-wrap { padding: 0 !important; }
+  .po-auto { background: transparent !important; box-shadow: none !important; }
+}
