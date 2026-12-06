@@ -42,6 +42,7 @@ export const ACTIONS = {
   'gates.read': ['hr', 'director', 'admin'], // حالة اتصال البوابات (لوحة اليوم)
   'backup.export': ['admin'], // النسخة الاحتياطية الكاملة (تحوي بيانات شخصية)
   'links.manage': ['admin'],
+  'portal.manage': ['admin'], // تطبيقات «بوابة النوى الرقمية» ومن يرى كل تطبيق
   'balance.manage': ['hr', 'admin'], // توزيع أرصدة الإجازات على الموظفين
   'header.manage': ['hr', 'admin'], // ترويسة الشعارات للتقرير الشهري
   'insights.read': ['hr', 'director', 'admin'], // تسوية الممولين وسلامة البيانات (قراءة)

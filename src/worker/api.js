@@ -41,6 +41,7 @@ import { registerWorkLogRoutes } from './work-log.js';
 import { registerManualRoutes } from './manual.js';
 import { registerOrgRoutes, closeAccessStatements } from './org.js';
 import { registerPlanRoutes } from './plans.js';
+import { registerPortalRoutes } from './portal.js';
 import { registerLoginRoutes, resetLoginStatements, DEVICE_COOKIE, clearDeviceCookie } from './login.js';
 
 const MAX_BODY = 64 * 1024;
@@ -106,6 +107,7 @@ registerWorkLogRoutes(add, { bad, forbidden, notFound, readJson });
 registerManualRoutes(add, { bad, forbidden, readJson, auditStmt });
 registerOrgRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
 registerPlanRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
+registerPortalRoutes(add, { bad, forbidden, readJson, auditStmt, can });
 const { establish } = registerLoginRoutes(add, { bad, readJson, auditStmt });
 
 /** يُرجع Response أو null إن لم يطابق أي مسار. */

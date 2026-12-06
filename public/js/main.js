@@ -9,6 +9,7 @@ import { hasCallback, finishLogin, logout, authConfig, deviceInfo, resumeDevice 
 import { showLogin as renderLogin } from './login-ui.js';
 import './pwa.js';
 import { withPhoto } from './avatar.js';
+import { renderPortal, renderPortalAdmin } from './portal.js';
 
 const ROLE_LABEL = { employee: 'موظف', manager: 'مدير مباشر', hr: 'موارد بشرية', director: 'مدير عام', admin: 'مسؤول النظام' };
 const ALL = ['employee', 'manager', 'hr', 'director', 'admin'];
@@ -64,6 +65,7 @@ const root = document.getElementById('app');
 let me = null;
 let stopIdle = null; // إيقاف مراقبة الخمول عند الخروج
 let stopWatch = null; // إيقاف متابعة الرسائل عند الخروج
+let mode = null; // 'portal' = صفحة البوابة، 'hr' = إطار نظام الشؤون الإدارية
 
 function match(path) {
   for (const p of PAGES) {
@@ -78,6 +80,7 @@ function match(path) {
 // ---------------------------------------------------------------- شاشة الدخول
 async function showLogin(message, known) {
   me = null;
+  mode = null;
   stopIdle?.();
   stopIdle = null;
   stopWatch?.();
@@ -129,7 +132,7 @@ function openMore() {
         h('div', null, h('div', { class: 'who-name' }, me.employeeName || me.email), h('div', { class: 'who-role' }, ROLE_LABEL[me.role] || me.role))),
       h('div', { class: 'sheet-list' },
         rest.map((p) => h('a', { href: `#/${p.path}`, class: 'sheet-link', onclick: () => sheet.close() }, icon(p.icon), p.title)),
-        h('button', { type: 'button', class: 'sheet-link', onclick: () => { sheet.close(); signOut(); } }, icon('out'), 'تسجيل الخروج'))),
+        h('a', { href: '#/portal', class: 'sheet-link', onclick: () => sheet.close() }, icon('arrow-left'), 'الخروج إلى البوابة'))),
   });
 }
 
@@ -174,6 +177,7 @@ function toggleRail() {
 }
 
 function showShell() {
+  mode = 'hr';
   const pages = listed();
   clear(root).append(
     h('div', { class: 'shell' },
@@ -193,7 +197,7 @@ function showShell() {
         h('div', { class: 'who' },
           h('div', { class: 'who-name' }, me.employeeName || me.email),
           h('div', { class: 'who-role' }, ROLE_LABEL[me.role] || me.role),
-          h('button', { type: 'button', class: 'link-btn', title: 'تسجيل الخروج', onclick: signOut }, icon('out'), h('span', null, 'تسجيل الخروج')))),
+          h('a', { href: '#/portal', class: 'link-btn to-portal', title: 'الخروج من النظام والعودة إلى بطاقات البوابة' }, icon('arrow-left'), h('span', null, 'الخروج إلى البوابة')))),
       h('main', { class: 'main', id: 'view', tabindex: '-1' }),
       h('nav', { class: 'tabbar', 'aria-label': 'التنقل السريع' },
         pages.filter((p) => p.tab).map((p) => h('a', { href: `#/${p.path}`, class: 'tab', dataset: { path: p.path } }, h('span', { class: 'pill' }, icon(p.icon)), h('span', null, p.short))),
@@ -250,14 +254,23 @@ function watchTables(view) {
 
 async function route() {
   if (!me) return;
-  const current = () => (location.hash.replace(/^#\/?/, '') || 'today').split('?')[0];
+  const current = () => (location.hash.replace(/^#\/?/, '') || 'portal').split('?')[0];
   const path = current();
-  const found = match(path);
-  const view = $('#view');
-  if (!found || !visible(found.page)) {
-    location.replace(contractsOnly() ? '#/contracts' : '#/today');
+  // البوابة: الصفحة الأولى بعد الدخول، خارج إطار نظام الشؤون الإدارية
+  if (path === 'portal' || path === 'portal/manage') {
+    mode = 'portal';
+    await (path === 'portal' ? renderPortal : renderPortalAdmin)(root, me, { onSignOut: signOut });
+    $('#view')?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
     return;
   }
+  const found = match(path);
+  if (!found || !visible(found.page)) {
+    location.replace(contractsOnly() && path !== 'contracts' ? '#/contracts' : '#/portal');
+    return;
+  }
+  if (mode !== 'hr') showShell(); // دخول نظام الشؤون الإدارية من البوابة: لا تسجيل دخول ثانٍ (نفس الجلسة)
+  const view = $('#view');
   const active = found.page.nav || found.page.path;
   document.querySelectorAll('.nav-link, .tab[data-path]').forEach((a) => a.classList.toggle('on', a.dataset.path === active));
   const g = document.querySelector(`.nav-link[data-path="${active}"]`)?.closest('.nav-group');
@@ -288,7 +301,7 @@ async function startApp(known = null) {
     me = null;
   }
   if (!me) return showLogin();
-  showShell();
+  mode = null;
   route();
   dailyPop(me); // بوب اليوم: يظهر مرة واحدة كل يوم
   stopWatch?.();
@@ -333,11 +346,11 @@ async function boot() {
   if (hasCallback()) {
     const r = await finishLogin();
     if (r.error) loginError = r.error;
-    else location.hash = '#/today';
+    else location.hash = '#/portal';
   }
 
   // وحدة الصفحة المطلوبة تُحمَّل أثناء انتظار /api/me بدل أن تنتظر نتيجته (توفير رحلة كاملة)
-  try { match((location.hash.replace(/^#\/?/, '') || 'today').split('?')[0])?.page.load().catch(() => {}); } catch { /* تحسين اختياري */ }
+  try { match((location.hash.replace(/^#\/?/, '') || 'portal').split('?')[0])?.page.load().catch(() => {}); } catch { /* تحسين اختياري */ }
   let user = null;
   try {
     user = (await get('/api/me')).user;
