@@ -2,7 +2,8 @@
  * سجل المشاريع الموحّد (قرار 6 ديسمبر 2026): مصدر واحد لاسم المشروع بدل كتابته يدوياً في كل جدول.
  *  - يضيف المشاريع ويعدّلها ويدمجها الموارد البشرية والمسؤول (project.manage)، ويطّلع عليها المدير العام.
  *  - توزيع الموظفين يُكتب بالاسم المعتمد ويُربط برقم المشروع (يُطبع في التايم شيت).
- *  - العقود ومزوّدو الخدمة والمتطوعون وبطاقة الموظف لا يُعاد كتابة نصها أبداً (العقد الموقّع يطبع اسم المشروع كما كُتب):
+ *  - «المشروع الأساسي» في بطاقة الموظف وصف نصي لا يدخل السجل: التحميل على المشاريع (الراتب والتايم شيت) مصدره التوزيع بالنسب وحده.
+ *  - العقود ومزوّدو الخدمة والمتطوعون لا يُعاد كتابة نصها أبداً (العقد الموقّع يطبع اسم المشروع كما كُتب):
  *    الاسم القديم يُحفظ «اسماً بديلاً» للمشروع عند الدمج أو إعادة التسمية، ويُعرف مشروعها منه.
  *  - النظام يقترح الأسماء المتشابهة فقط؛ الدمج قرار بشري ويُسجَّل في سجل التدقيق.
  */
@@ -49,17 +50,30 @@ export function similar(a, b) {
   return s.length >= 5 && lev(x, y) <= (s.length >= 10 ? 2 : 1);
 }
 
-/** مجموعات الاقتراح: كل مجموعة مشروعان أو أكثر متشابهة (اتحاد-بحث على الأزواج). */
+/**
+ * مجموعات الاقتراح: كل مجموعة مشروعان أو أكثر متشابهة.
+ * اسم يصف أكثر من مشروع (مثل «ضمن مشروعين: مشروع أ ومشروع ب») يشبه مشروعين مختلفين؛ لو تُرك لربطهما في مجموعة واحدة
+ * فيُقترح دمج مشروعين مختلفين. لذلك يُستبعد كل اسم يشبه اسمين لا يشبه أحدهما الآخر.
+ */
 export function similarGroups(list) {
+  const sim = (a, b) => similar(a.name, b.name) || (a.name_ar && b.name_ar && similar(a.name_ar, b.name_ar));
+  const adj = list.map((a, i) => list.map((b, j) => i !== j && sim(a, b)));
+  const keys = list.map((p) => projectKey(p.name));
+  // يحتوي اسمين متشابهين معه لا يشبه أحدهما الآخر ⇒ يصف أكثر من مشروع
+  const bridge = list.map((_, i) => {
+    const inside = adj[i].map((x, j) => (x && keys[j].length >= 3 && keys[j].length < keys[i].length && keys[i].includes(keys[j]) ? j : -1)).filter((j) => j >= 0);
+    return inside.some((a) => inside.some((b) => a < b && !adj[a][b]));
+  });
   const parent = list.map((_, i) => i);
   const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {
-      if (similar(list[i].name, list[j].name) || (list[i].name_ar && list[j].name_ar && similar(list[i].name_ar, list[j].name_ar))) parent[find(j)] = find(i);
+      if (adj[i][j] && !bridge[i] && !bridge[j]) parent[find(j)] = find(i);
     }
   }
   const groups = new Map();
   list.forEach((p, i) => {
+    if (bridge[i]) return;
     const r = find(i);
     if (!groups.has(r)) groups.set(r, []);
     groups.get(r).push(p.id);
@@ -94,8 +108,7 @@ const LIST_SQL = `SELECT p.id, p.name, p.name_ar, p.donor, p.start_date, p.end_d
   (SELECT COUNT(DISTINCT ep.employee_id) FROM employee_projects ep WHERE ep.project_id = p.id AND ep.to_date >= ?1 AND ep.from_date <= ?1) AS current,
   (SELECT COUNT(*) FROM contracts x WHERE ${owns('x.project')}) AS contracts,
   (SELECT COUNT(*) FROM providers x WHERE ${owns('x.project')}) AS providers,
-  (SELECT COUNT(*) FROM volunteers x WHERE ${owns('x.project')}) AS volunteers,
-  (SELECT COUNT(*) FROM employees x WHERE ${owns('x.project')}) AS cards
+  (SELECT COUNT(*) FROM volunteers x WHERE ${owns('x.project')}) AS volunteers
   FROM projects p ORDER BY p.status, p.name`;
 
 async function listProjects(db, day) {
@@ -212,7 +225,7 @@ export function registerProjectRoutes(add, { bad, forbidden, notFound, readJson,
     const id = Number(params.id);
     const p = (await listProjects(db, today(env))).find((x) => x.id === id);
     if (!p) return notFound('المشروع');
-    if (p.employees + p.contracts + p.providers + p.volunteers + p.cards > 0) return bad('المشروع مستخدم؛ لا يُحذف. أغلقه أو ادمجه في مشروع آخر.');
+    if (p.employees + p.contracts + p.providers + p.volunteers > 0) return bad('المشروع مستخدم؛ لا يُحذف. أغلقه أو ادمجه في مشروع آخر.');
     await db.batch([db.prepare('DELETE FROM projects WHERE id = ?').bind(id), auditStmt(db, user, 'project.delete', 'project', id, { name: p.name })]);
     return json({ ok: true });
   });

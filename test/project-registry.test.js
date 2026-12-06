@@ -10,6 +10,12 @@ test('مفتاح المقارنة والتشابه: حالة الأحرف وال
   assert.ok(similar('UNDP 2026', 'UNDP-2026'));
   assert.ok(!similar('GIZ', 'UNDP'));
   assert.deepEqual(similarGroups([{ id: 1, name: 'GIZ' }, { id: 2, name: 'giz project' }, { id: 3, name: 'UNDP' }]), [[1, 2]]);
+  // اسم يصف مشروعين لا يربطهما في مجموعة واحدة
+  assert.deepEqual(similarGroups([
+    { id: 1, name: 'مشروع التعافي من صدمة غزة' }, { id: 2, name: 'مشروع التعافي من صدمة غزة الممول من RCDP' },
+    { id: 3, name: 'مشروع الشفاء والتعلم' }, { id: 4, name: 'مشروع الشفاء والتعلم الممول من والدروف' },
+    { id: 5, name: 'ضمن مشروعين: مشروع التعافي من صدمة غزة ومشروع الشفاء والتعلم' },
+  ]), [[1, 2], [3, 4]]);
   assert.equal(validateProject({ name: '' }).error, 'اسم المشروع مطلوب');
   assert.ok(validateProject({ name: 'x', start_date: '2026-05-01', end_date: '2026-01-01' }).error);
 });
@@ -72,7 +78,8 @@ test('الدمج: التوزيع يُكتب بالاسم المعتمد، وال
   assert.equal(await db.prepare('SELECT project FROM employees WHERE id = 3').first('project'), 'أصوات الصمود');
   assert.equal(await db.prepare('SELECT name_ar FROM projects WHERE id = ?').bind(a).first('name_ar'), 'أصوات الصمود', 'الاسم العربي من المدمج');
   const after = (await call(env, 'GET', '/api/projects', { cookie: u.hr.cookie })).body.projects[0];
-  assert.deepEqual([after.employees, after.volunteers, after.cards], [1, 1, 1]);
+  assert.deepEqual([after.employees, after.volunteers], [1, 1]);
+  assert.equal(after.cards, undefined, 'نص بطاقة الموظف لا يُحسب تحميلاً على المشروع');
   assert.deepEqual(after.aliases.sort(), ['Giz Germany', 'أصوات الصمود'].sort());
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'project.merge'").first('n'), 1);
 

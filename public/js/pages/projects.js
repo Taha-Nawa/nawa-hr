@@ -14,10 +14,9 @@ function usage(p) {
   if (p.contracts) parts.push(`${p.contracts} عقد`);
   if (p.providers) parts.push(`${p.providers} مزوّد خدمة`);
   if (p.volunteers) parts.push(`${p.volunteers} متطوع`);
-  if (p.cards) parts.push(`${p.cards} بطاقة موظف`);
   return parts.length ? parts.join(' · ') : 'غير مستخدم';
 }
-const total = (p) => p.employees + p.contracts + p.providers + p.volunteers + p.cards;
+const total = (p) => p.employees + p.contracts + p.providers + p.volunteers;
 
 function projectDialog({ p, onDone }) {
   const name = h('input', { type: 'text', maxlength: 200, required: true, value: p?.name || '', dir: 'auto' });
