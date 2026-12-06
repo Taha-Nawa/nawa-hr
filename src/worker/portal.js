@@ -45,7 +45,7 @@ export const DEFAULT_APPS = [
   HR_APP,
   app({ id: 'contracts', name: 'سجل عقود نوى', desc: 'العقود وصيغها وحالتها ومواعيدها، ضمن نظام الشؤون الإدارية.', category: 'hr', kind: 'internal', url: '#/contracts', roles: ['hr', 'admin'] }),
   app({ id: 'gate', name: 'بوابة تسجيل الحضور', desc: 'صفحة جهاز المدخل في المراكز: مسح بطاقات QR للموظفين والمتطوعين ومزوّدي الخدمة.', category: 'hr', kind: 'external', url: 'https://nawa-hr.nawa-attendance.workers.dev/gate/', roles: STAFF }),
-  app({ id: 'accessline', name: 'NAWA Management System', desc: 'نظام إدارة نوى المستضاف لدى أكسس لاين.', category: 'hr', kind: 'external', url: 'https://nawa.accessline.ps/', roles: STAFF }),
+  app({ id: 'accessline', name: 'NAWA Management System', desc: 'نظام متابعة وتقييم وتتبّع مشاريع شبيه بنسيج، نسخة طوّرتها جهة خارجية (أكسس لاين).', category: 'proj', kind: 'external', url: 'https://nawa.accessline.ps/', roles: STAFF }),
   app({ id: 'po', name: 'طلب شراء / خدمة', desc: 'النموذج الذكي ثنائي اللغة: حساب تلقائي وتفقيط عربي وإنجليزي وطباعة بصفحة A4.', category: 'fin', kind: 'external', url: 'https://claude.ai/artifact/RUuaAdRXz9EVviEYiPAhFs', roles: ['admin'] }),
   app({ id: 'naseej', name: 'نسيج', desc: 'نظام نوى للمتابعة والتقييم وتتبّع المشاريع: الجلسات والمستفيدون ولوحة القيادة والاستبيانات.', category: 'proj', kind: 'external', url: 'https://naseej.nawaculture.workers.dev/', roles: STAFF }),
   app({ id: 'online', name: 'نوى على الإنترنت', desc: 'الموقع الرسمي وكل صفحات نوى على منصات التواصل في مكان واحد.', category: 'media', kind: 'group', url: '#/portal/app/online', roles: ALL, links: [
