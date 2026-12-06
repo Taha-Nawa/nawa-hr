@@ -16,11 +16,13 @@ const CURRENCIES = ['ILS', 'USD', 'JOD', 'EUR'];
 
 export const EMPTY_CONFIG = {
   centers: [],
-  projects: [], // { name, donor, budgets: [], accountant: { name, nameEn, email } }
-  signers: { financeTitle: 'مدير/ة الشؤون الإدارية والمالية', financeTitleEn: 'Administrative and Financial Affairs Manager', financeName: '', financeNameEn: '', financeEmail: '', edEmail: '' },
+  projects: [], // { name, donor, budgets: [], accountantId (موظف من الهيكلية), accountant: { name, nameEn, email } (اسم احتياطي) }
+  // خانة الشؤون الإدارية والمالية والمديرة التنفيذية: موظفان من الهيكلية (financeId/edId)، والاسم المكتوب احتياطي فقط
+  signers: { financeId: null, edId: null, financeTitle: 'مدير/ة الشؤون الإدارية والمالية', financeTitleEn: 'Administrative and Financial Affairs Manager', financeName: '', financeNameEn: '', financeEmail: '', edEmail: '' },
 };
 
 const str = (v, n) => clip(typeof v === 'string' ? v : v == null ? '' : String(v), n) || '';
+const idOf = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
 const email = (v) => { const s = str(v, 200).toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : ''; };
 
 /** يُرجع { config } منظّفة أو { error } */
@@ -36,15 +38,43 @@ export function validateConfig(input) {
     const budgets = (Array.isArray(p.budgets) ? p.budgets : String(p.budgets || '').split('\n')).map((b) => str(b, 300)).filter(Boolean);
     if (budgets.length > 200) return { error: `المشروع ${i + 1}: الحد الأقصى 200 بند` };
     const a = p.accountant || {};
-    projects.push({ name, donor: str(p.donor, 200), budgets, accountant: { name: str(a.name, 120), nameEn: str(a.nameEn, 120), email: email(a.email) } });
+    projects.push({ name, donor: str(p.donor, 200), budgets, accountantId: idOf(p.accountantId), accountant: { name: str(a.name, 120), nameEn: str(a.nameEn, 120), email: email(a.email) } });
   }
   const s = input.signers || {};
   const d = EMPTY_CONFIG.signers;
   const signers = {
+    financeId: idOf(s.financeId), edId: idOf(s.edId),
     financeTitle: str(s.financeTitle, 120) || d.financeTitle, financeTitleEn: str(s.financeTitleEn, 120) || d.financeTitleEn,
     financeName: str(s.financeName, 120), financeNameEn: str(s.financeNameEn, 120), financeEmail: email(s.financeEmail), edEmail: email(s.edEmail),
   };
   return { config: { centers, projects, signers } };
+}
+
+/** الموظفون المعنيون بالطلب من الهيكلية: محاسبو المشاريع، والشؤون الإدارية والمالية، والمديرة التنفيذية — بأسمائهم ومسمياتهم الحالية. */
+async function resolvePeople(db, cfg) {
+  const ids = [...new Set([cfg.signers.financeId, cfg.signers.edId, ...cfg.projects.map((p) => p.accountantId)].filter(Boolean))];
+  if (!ids.length) return {};
+  const rows = (await db.prepare(`SELECT id, name, name_en, job_title, job_title_en FROM employees WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results;
+  return Object.fromEntries(rows.map((r) => [r.id, { id: r.id, name: r.name || '', nameEn: r.name_en || '', title: r.job_title || '', titleEn: r.job_title_en || '' }]));
+}
+
+/** الإعدادات كما يستعملها النموذج: أسماء المحاسبين وخانة الشؤون الإدارية والمالية تُحل من الهيكلية، وإلا يبقى الاسم المكتوب. */
+export function resolved(cfg, people) {
+  const fin = people[cfg.signers.financeId];
+  const ed = people[cfg.signers.edId];
+  return {
+    ...cfg,
+    projects: cfg.projects.map((p) => {
+      const a = people[p.accountantId];
+      return a ? { ...p, accountant: { ...p.accountant, name: a.name, nameEn: a.nameEn } } : p;
+    }),
+    signers: {
+      ...cfg.signers,
+      financeName: fin?.name || cfg.signers.financeName, financeNameEn: fin?.nameEn || cfg.signers.financeNameEn,
+      financeTitle: fin?.title || cfg.signers.financeTitle, financeTitleEn: fin?.titleEn || cfg.signers.financeTitleEn,
+      edName: ed?.name || '', edNameEn: ed?.nameEn || '',
+    },
+  };
 }
 
 export async function loadConfig(db) {
@@ -89,7 +119,14 @@ function cleanData(input) {
 export function registerPoRoutes(add, kit) {
   const { bad, forbidden, notFound, readJson, auditStmt } = kit;
 
-  add('GET', '/api/po/config', async ({ db, user }) => json({ ok: true, canManage: can(user, 'po.config'), config: await loadConfig(db) }));
+  // config: القوائم كما خُزنت (لشاشة الإعدادات)، form: نفسها بأسماء محلولة من الهيكلية (للنموذج)، people: الموظفون للاختيار (للمسؤول)
+  add('GET', '/api/po/config', async ({ db, user }) => {
+    const cfg = await loadConfig(db);
+    const canManage = can(user, 'po.config');
+    const form = resolved(cfg, await resolvePeople(db, cfg));
+    const people = canManage ? (await db.prepare("SELECT id, name, job_title AS title FROM employees WHERE status = 'active' ORDER BY name").all()).results : undefined;
+    return json({ ok: true, canManage, config: canManage ? cfg : form, form, people });
+  });
 
   add('PUT', '/api/po/config', async ({ request, db, user }) => {
     if (!can(user, 'po.config')) return forbidden();
@@ -106,7 +143,9 @@ export function registerPoRoutes(add, kit) {
 
   // بيانات التعبئة التلقائية: الموظف ومسماه ومركزه، ومسؤوله المباشر، وممولو مشاريعه النافذة اليوم.
   add('GET', '/api/po/prefill', async ({ env, db, user }) => {
-    const out = { name: '', nameEn: '', title: '', titleEn: '', center: '', centerEn: '', manager: null, funders: [] };
+    const out = { name: '', nameEn: '', title: '', titleEn: '', center: '', centerEn: '', manager: null, funders: [], centers: [] };
+    // المراكز من الهيكلية (جدول المراكز) لا من قائمة منفصلة
+    out.centers = (await db.prepare('SELECT name FROM centers WHERE active = 1 ORDER BY name').all()).results.map((r) => r.name);
     if (user.employeeId == null) return json({ ok: true, prefill: out });
     const e = await db.prepare(`SELECT e.name, e.name_en, e.job_title, e.job_title_en, e.manager_id, c.name AS center, c.name_en AS center_en
       FROM employees e LEFT JOIN centers c ON c.id = e.center_id WHERE e.id = ?`).bind(user.employeeId).first();

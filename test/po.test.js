@@ -92,3 +92,22 @@ test('رفض البيانات الكبيرة والتاريخ غير الصال�
   assert.equal((await call(env, 'POST', '/api/po', { cookie: u.emp.cookie, body: { data: DATA, plannedDate: '15/01/2027' } })).status, 400);
   assert.equal((await call(env, 'POST', '/api/po', { cookie: u.emp.cookie, body: { data: { items: Array.from({ length: 201 }, () => ({})) } } })).status, 400);
 });
+
+test('الإعدادات من الهيكلية: محاسب المشروع والمعتمدون يُختارون من الموظفين وتُقرأ أسماؤهم ومسمياتهم من بطاقاتهم', async () => {
+  const { env, u } = await world();
+  const cfg = { projects: [{ name: 'م', donor: 'GIZ', budgets: ['ب'], accountantId: 4 }], signers: { financeId: 1, edId: 2 } };
+  assert.equal((await call(env, 'PUT', '/api/po/config', { cookie: u.admin.cookie, body: { config: cfg } })).status, 200);
+  const emp = (await call(env, 'GET', '/api/po/config', { cookie: u.emp.cookie })).body;
+  assert.equal(emp.canManage, false);
+  assert.equal(emp.people, undefined, 'الموظف لا يرى قائمة كل الموظفين');
+  assert.ok(emp.form.projects[0].accountant.name, 'اسم المحاسب من بطاقته');
+  assert.equal(emp.form.signers.financeName, 'المديرة');
+  assert.equal(emp.form.signers.financeTitle, 'مديرة البرامج');
+  assert.equal(emp.form.signers.edName, 'موظف أ');
+  const adm = (await call(env, 'GET', '/api/po/config', { cookie: u.admin.cookie })).body;
+  assert.equal(adm.canManage, true);
+  assert.ok(adm.people.length >= 3);
+  assert.equal(adm.config.projects[0].accountantId, 4);
+  const pre = (await call(env, 'GET', '/api/po/prefill', { cookie: u.emp.cookie })).body.prefill;
+  assert.ok(Array.isArray(pre.centers), 'المراكز من الهيكلية');
+});
