@@ -17,7 +17,7 @@ import { mailerFor, logMailFailure } from './mail.js';
 
 // الترتيب: الجداول الأصلية قبل التي تشير إليها (لاسترجاع بمفاتيح أجنبية).
 export const BACKUP_TABLES = [
-  'centers', 'employees', 'badges', 'devices', 'users', 'settings', 'holidays', 'projects', 'employee_projects',
+  'centers', 'employees', 'badges', 'devices', 'users', 'settings', 'holidays', 'projects', 'project_aliases', 'employee_projects',
   'day_overrides', 'requests', 'leave_balances', 'emergencies', 'leave_plans', 'leave_plan_days', 'leave_released',
   'volunteers', 'volunteer_days', 'volunteer_badges', 'volunteer_movements', 'providers', 'provider_schedule', 'provider_badges', 'provider_movements', 'provider_extra_sessions', 'contracts', 'contract_tpls', 'contract_revs', 'contract_hdr', 'contract_settings', 'contract_assets', 'contract_files', 'maternity', 'special_leaves', 'manager_deputies', 'announcements', 'announcement_seen', 'monthly_reports', 'daily_results', 'movements', 'unclosed_dismissed', 'org_dismissed', 'work_exceptions', 'employee_history', 'purchase_orders', 'audit_log',
 ];

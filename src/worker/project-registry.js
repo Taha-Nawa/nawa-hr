@@ -1,19 +1,14 @@
 /**
  * سجل المشاريع الموحّد (قرار 6 ديسمبر 2026): مصدر واحد لاسم المشروع بدل كتابته يدوياً في كل جدول.
  *  - يضيف المشاريع ويعدّلها ويدمجها الموارد البشرية والمسؤول (project.manage)، ويطّلع عليها المدير العام.
- *  - الاسم المعتمد يُنسخ نصاً إلى الجداول القديمة (توزيع الموظفين، العقود، مزوّدو الخدمة، المتطوعون، بطاقة الموظف)
- *    عند إعادة التسمية أو الدمج، فتبقى التقارير والتايم شيت تقرأ كما كانت.
+ *  - توزيع الموظفين يُكتب بالاسم المعتمد ويُربط برقم المشروع (يُطبع في التايم شيت).
+ *  - العقود ومزوّدو الخدمة والمتطوعون وبطاقة الموظف لا يُعاد كتابة نصها أبداً (العقد الموقّع يطبع اسم المشروع كما كُتب):
+ *    الاسم القديم يُحفظ «اسماً بديلاً» للمشروع عند الدمج أو إعادة التسمية، ويُعرف مشروعها منه.
  *  - النظام يقترح الأسماء المتشابهة فقط؛ الدمج قرار بشري ويُسجَّل في سجل التدقيق.
  */
 import { json, clip, isDate } from './util.js';
 
-/** الجداول النصية التي تحمل اسم المشروع (اسم الجدول ← العمود). ثابتة لا تأتي من المستخدم. */
-const TEXT_SOURCES = [
-  ['contracts', 'project'],
-  ['providers', 'project'],
-  ['volunteers', 'project'],
-  ['employees', 'project'],
-];
+const hasArabic = (s) => /[\u0600-\u06FF]/.test(String(s || ''));
 
 /** مفتاح المقارنة: بلا حالة أحرف ولا تشكيل ولا مسافات أو رموز، وتوحيد الألف والتاء المربوطة والياء، وحذف كلمة «مشروع/project». */
 export function projectKey(s) {
@@ -91,21 +86,20 @@ export function validateProject(b) {
   return { project: out };
 }
 
+// نص مشروع في جدول قديم يتبع المشروع إن طابق اسمه أو أحد أسمائه البديلة (بلا حالة أحرف)
+const owns = (col) => `(trim(${col}) = p.name OR EXISTS (SELECT 1 FROM project_aliases a WHERE a.project_id = p.id AND a.alias = trim(${col})))`;
 const LIST_SQL = `SELECT p.id, p.name, p.name_ar, p.donor, p.start_date, p.end_date, p.status, p.notes, p.updated_at,
+  (SELECT json_group_array(a.alias) FROM project_aliases a WHERE a.project_id = p.id) AS aliases,
   (SELECT COUNT(DISTINCT ep.employee_id) FROM employee_projects ep WHERE ep.project_id = p.id) AS employees,
   (SELECT COUNT(DISTINCT ep.employee_id) FROM employee_projects ep WHERE ep.project_id = p.id AND ep.to_date >= ?1 AND ep.from_date <= ?1) AS current,
-  (SELECT COUNT(*) FROM contracts x WHERE trim(x.project) = p.name) AS contracts,
-  (SELECT COUNT(*) FROM providers x WHERE trim(x.project) = p.name) AS providers,
-  (SELECT COUNT(*) FROM volunteers x WHERE trim(x.project) = p.name) AS volunteers,
-  (SELECT COUNT(*) FROM employees x WHERE trim(x.project) = p.name) AS cards
+  (SELECT COUNT(*) FROM contracts x WHERE ${owns('x.project')}) AS contracts,
+  (SELECT COUNT(*) FROM providers x WHERE ${owns('x.project')}) AS providers,
+  (SELECT COUNT(*) FROM volunteers x WHERE ${owns('x.project')}) AS volunteers,
+  (SELECT COUNT(*) FROM employees x WHERE ${owns('x.project')}) AS cards
   FROM projects p ORDER BY p.status, p.name`;
 
-/** جمل نسخ اسم جديد إلى كل الجداول القديمة: من اسم (أو مشروع) قديم إلى الاسم المعتمد. */
-function renameStatements(db, fromId, fromName, toId, toName) {
-  return [
-    db.prepare('UPDATE employee_projects SET project_id = ?1, funder = ?2 WHERE project_id = ?3').bind(toId, toName, fromId),
-    ...TEXT_SOURCES.map(([t, c]) => db.prepare(`UPDATE ${t} SET ${c} = ?1 WHERE trim(${c}) = ?2 COLLATE NOCASE`).bind(toName, fromName)),
-  ];
+async function listProjects(db, day) {
+  return (await db.prepare(LIST_SQL).bind(day).all()).results.map((p) => ({ ...p, aliases: JSON.parse(p.aliases || '[]') }));
 }
 
 /** يجد مشروعاً بالاسم (بلا حالة أحرف) أو بمفتاح المقارنة المطابق تماماً. */
@@ -114,6 +108,8 @@ export async function findProject(db, name) {
   if (!n) return null;
   const exact = await db.prepare('SELECT id, name, status FROM projects WHERE name = ?').bind(n).first();
   if (exact) return exact;
+  const alias = await db.prepare('SELECT p.id, p.name, p.status FROM project_aliases a JOIN projects p ON p.id = a.project_id WHERE a.alias = ?').bind(n).first();
+  if (alias) return alias;
   const key = projectKey(n);
   if (!key) return null;
   const all = (await db.prepare('SELECT id, name, name_ar, status FROM projects').all()).results;
@@ -123,7 +119,7 @@ export async function findProject(db, name) {
 export function registerProjectRoutes(add, { bad, forbidden, notFound, readJson, auditStmt, can, today }) {
   add('GET', '/api/projects', async ({ db, user, env }) => {
     if (!can(user, 'project.read')) return forbidden();
-    const projects = (await db.prepare(LIST_SQL).bind(today(env)).all()).results;
+    const projects = await listProjects(db, today(env));
     return json({ ok: true, canManage: can(user, 'project.manage'), projects, similar: similarGroups(projects) });
   });
 
@@ -170,7 +166,11 @@ export function registerProjectRoutes(add, { bad, forbidden, notFound, readJson,
     await db.batch([
       db.prepare("UPDATE projects SET name = ?, name_ar = ?, donor = ?, start_date = ?, end_date = ?, status = ?, notes = ?, updated_at = datetime('now') WHERE id = ?")
         .bind(p.name, p.name_ar, p.donor, p.start_date, p.end_date, p.status, p.notes, id),
-      ...(renamed ? renameStatements(db, id, cur.name, id, p.name) : []),
+      ...(renamed ? [
+        db.prepare('UPDATE employee_projects SET funder = ? WHERE project_id = ?').bind(p.name, id),
+        db.prepare('DELETE FROM project_aliases WHERE alias = ?').bind(p.name),
+        ...(p.name.toLowerCase() !== cur.name.toLowerCase() ? [db.prepare('INSERT OR IGNORE INTO project_aliases (alias, project_id) VALUES (?, ?)').bind(cur.name, id)] : []),
+      ] : []),
       auditStmt(db, user, 'project.update', 'project', id, renamed ? { from: cur.name, to: p.name } : { name: p.name }),
     ]);
     return json({ ok: true, project: { id, ...p } });
@@ -190,11 +190,17 @@ export function registerProjectRoutes(add, { bad, forbidden, notFound, readJson,
     const rows = (await db.prepare('SELECT * FROM projects WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(from)).all()).results;
     if (rows.length !== from.length) return notFound('أحد المشاريع المدمجة');
     const fill = (k) => target[k] || rows.find((r) => r[k])?.[k] || null;
+    // الاسم العربي: إن لم يكن للمعتمد اسم عربي وكان أحد المدمجين اسمه عربياً يصبح هو الاسم العربي
+    const nameAr = target.name_ar || (hasArabic(target.name) ? null : rows.find((r) => hasArabic(r.name))?.name) || fill('name_ar');
+    const ids = JSON.stringify(from);
     await db.batch([
-      ...rows.flatMap((r) => renameStatements(db, r.id, r.name, into, target.name)),
-      db.prepare('DELETE FROM projects WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(from)),
+      db.prepare('UPDATE employee_projects SET project_id = ?1, funder = ?2 WHERE project_id IN (SELECT value FROM json_each(?3))').bind(into, target.name, ids),
+      db.prepare('UPDATE project_aliases SET project_id = ? WHERE project_id IN (SELECT value FROM json_each(?))').bind(into, ids),
+      ...rows.map((r) => db.prepare('INSERT OR IGNORE INTO project_aliases (alias, project_id) VALUES (?, ?)').bind(r.name, into)),
+      db.prepare('DELETE FROM project_aliases WHERE alias = ?').bind(target.name),
+      db.prepare('DELETE FROM projects WHERE id IN (SELECT value FROM json_each(?))').bind(ids),
       db.prepare("UPDATE projects SET name_ar = ?, donor = ?, start_date = ?, end_date = ?, updated_at = datetime('now') WHERE id = ?")
-        .bind(fill('name_ar'), fill('donor'), fill('start_date'), fill('end_date'), into),
+        .bind(nameAr, fill('donor'), fill('start_date'), fill('end_date'), into),
       auditStmt(db, user, 'project.merge', 'project', into, { into: target.name, merged: rows.map((r) => r.name) }),
     ]);
     return json({ ok: true, merged: rows.length });
@@ -204,7 +210,7 @@ export function registerProjectRoutes(add, { bad, forbidden, notFound, readJson,
   add('DELETE', '/api/projects/:id', async ({ db, user, params, env }) => {
     if (!can(user, 'project.manage')) return forbidden();
     const id = Number(params.id);
-    const p = (await db.prepare(LIST_SQL).bind(today(env)).all()).results.find((x) => x.id === id);
+    const p = (await listProjects(db, today(env))).find((x) => x.id === id);
     if (!p) return notFound('المشروع');
     if (p.employees + p.contracts + p.providers + p.volunteers + p.cards > 0) return bad('المشروع مستخدم؛ لا يُحذف. أغلقه أو ادمجه في مشروع آخر.');
     await db.batch([db.prepare('DELETE FROM projects WHERE id = ?').bind(id), auditStmt(db, user, 'project.delete', 'project', id, { name: p.name })]);

@@ -45,7 +45,8 @@ function projectDialog({ p, onDone }) {
       submit.disabled = false;
     }
   } },
-  h('div', { class: 'span-all' }, field('الاسم المعتمد', name, 'هذا الاسم يظهر في التوزيع والتايم شيت والتقارير. تغييره ينسحب على كل السجلات المرتبطة.')),
+  h('div', { class: 'span-all' }, field('الاسم المعتمد', name, 'يُكتب في توزيع الموظفين ويُطبع في التايم شيت. عند تغييره يبقى الاسم القديم اسماً بديلاً، ولا يتغير نص العقود والكشوف الصادرة.')),
+  p?.aliases?.length ? h('div', { class: 'span-all small muted' }, h('b', null, 'الأسماء البديلة: '), p.aliases.join(' · ')) : null,
   field('الاسم بالعربية', nameAr), field('الجهة الممولة', donor),
   field('تاريخ البداية', start), field('تاريخ النهاية', end),
   field('الحالة', status, 'المغلق يبقى في السجلات القديمة ولا يظهر عند اختيار مشروع جديد'),
@@ -62,7 +63,7 @@ function projectDialog({ p, onDone }) {
 
 /** نافذة الدمج: اختيار الاسم المعتمد من مجموعة، ثم الدمج بعد تأكيد صريح. */
 function mergeDialog({ items, onDone }) {
-  let into = [...items].sort((a, b) => total(b) - total(a))[0].id;
+  let into = [...items].sort((a, b) => b.employees - a.employees || total(b) - total(a))[0].id;
   const err = h('div', { class: 'notice notice-err', hidden: true, role: 'alert' });
   const list = h('div', { class: 'prj-merge' });
   function draw() {
@@ -73,7 +74,8 @@ function mergeDialog({ items, onDone }) {
   }
   draw();
   const dlg = dialog({ title: 'دمج مشاريع مكررة', wide: true, content: h('div', null,
-    h('p', null, 'اختر الاسم الصحيح الذي يُعتمد. كل السجلات المرتبطة بالأسماء الأخرى (التوزيع، العقود، مزوّدو الخدمة، المتطوعون) ستنتقل إليه، وتُحذف الأسماء الأخرى من السجل.'),
+    h('p', null, 'اختر الاسم الذي يُعتمد. هو الذي يُكتب في توزيع الموظفين ويُطبع في التايم شيت، لذلك يُفضَّل الاسم الرسمي كما في اتفاقية الممول.'),
+    h('p', { class: 'small muted' }, 'الأسماء الأخرى لا تُحذف من الوثائق: تبقى «أسماء بديلة» للمشروع نفسه، فالعقود الموقّعة وكشوف المتطوعين ومزوّدي الخدمة تُطبع كما كُتبت. إن كان أحدها عربياً ولم يكن للمشروع اسم عربي، يصبح اسمه العربي.'),
     list, err,
     h('div', { class: 'dlg-actions' },
       h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'إلغاء'),
@@ -153,7 +155,7 @@ export default async function render() {
         ['الاسم المعتمد', 'الاسم بالعربية', 'الممول', 'الموظفون الحاليون', 'الاستخدام', 'الحالة', ''].map((t) => h('th', null, t)))),
       h('tbody', null, rows.map((p) => h('tr', null,
         data.canManage ? h('td', null, h('input', { type: 'checkbox', 'aria-label': `تحديد ${p.name}`, checked: picked.has(p.id), onchange: (e) => { if (e.target.checked) picked.add(p.id); else picked.delete(p.id); drawTools(); } })) : null,
-        h('td', { dir: 'auto' }, h('b', null, p.name)),
+        h('td', { dir: 'auto' }, h('b', null, p.name), p.aliases?.length ? h('div', { class: 'small muted', title: p.aliases.join('\n') }, `ويُعرف أيضاً بـ ${p.aliases.length} ${p.aliases.length === 1 ? 'اسم' : 'أسماء'} أخرى`) : null),
         h('td', null, p.name_ar || '—'),
         h('td', { dir: 'auto' }, p.donor || '—'),
         h('td', { class: 'num' }, p.current || '—'),

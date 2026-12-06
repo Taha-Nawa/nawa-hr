@@ -53,28 +53,36 @@ test('الاستيراد من إكسل: الاسم غير المسجّل يُض�
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM employee_projects WHERE funder = 'GIZ'").first('n'), 1);
 });
 
-test('الدمج يعيد ربط كل الجداول بالاسم المعتمد ويحذف المكرر ويُسجَّل؛ وإعادة التسمية تنتشر', async () => {
+test('الدمج: التوزيع يُكتب بالاسم المعتمد، والعقود والمتطوعون لا يُمس نصها بل يبقى اسماً بديلاً؛ وإعادة التسمية تحفظ القديم', async () => {
   const { db, env, u, ins } = await world();
   const a = await ins('GIZ');
   const b = await ins('Giz Germany');
+  const c = await ins('أصوات الصمود');
   await db.prepare("INSERT INTO employee_projects (employee_id, funder, share, from_date, to_date, project_id) VALUES (2, 'Giz Germany', 1, '2026-01-01', '2030-12-31', ?)").bind(b).run();
   await db.prepare("INSERT INTO volunteers (name, project) VALUES ('متطوع', ' giz germany ')").run();
-  await db.prepare("UPDATE employees SET project = 'Giz Germany' WHERE id = 3").run();
+  await db.prepare("UPDATE employees SET project = 'أصوات الصمود' WHERE id = 3").run();
   const list = await call(env, 'GET', '/api/projects', { cookie: u.dir.cookie });
   assert.equal(list.status, 200);
   assert.deepEqual(list.body.similar, [[a, b]]);
-  assert.equal(list.body.projects.find((p) => p.id === b).employees, 1);
-  assert.equal((await call(env, 'POST', '/api/projects/merge', { cookie: u.dir.cookie, body: { into: a, from: [b] } })).status, 403, 'المدير العام يطّلع فقط');
-  assert.equal((await call(env, 'POST', '/api/projects/merge', { cookie: u.hr.cookie, body: { into: a, from: [b] } })).status, 200);
+  assert.equal((await call(env, 'POST', '/api/projects/merge', { cookie: u.dir.cookie, body: { into: a, from: [b, c] } })).status, 403, 'المدير العام يطّلع فقط');
+  assert.equal((await call(env, 'POST', '/api/projects/merge', { cookie: u.hr.cookie, body: { into: a, from: [b, c] } })).status, 200);
   assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM projects').first('n'), 1);
   assert.deepEqual({ ...(await db.prepare('SELECT funder, project_id FROM employee_projects WHERE employee_id = 2').first()) }, { funder: 'GIZ', project_id: a });
-  assert.equal(await db.prepare('SELECT project FROM volunteers').first('project'), 'GIZ');
-  assert.equal(await db.prepare('SELECT project FROM employees WHERE id = 3').first('project'), 'GIZ');
+  assert.equal(await db.prepare('SELECT project FROM volunteers').first('project'), ' giz germany ', 'النص المطبوع لا يتغير');
+  assert.equal(await db.prepare('SELECT project FROM employees WHERE id = 3').first('project'), 'أصوات الصمود');
+  assert.equal(await db.prepare('SELECT name_ar FROM projects WHERE id = ?').bind(a).first('name_ar'), 'أصوات الصمود', 'الاسم العربي من المدمج');
+  const after = (await call(env, 'GET', '/api/projects', { cookie: u.hr.cookie })).body.projects[0];
+  assert.deepEqual([after.employees, after.volunteers, after.cards], [1, 1, 1]);
+  assert.deepEqual(after.aliases.sort(), ['Giz Germany', 'أصوات الصمود'].sort());
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'project.merge'").first('n'), 1);
 
-  assert.equal((await call(env, 'PUT', `/api/projects/${a}`, { cookie: u.hr.cookie, body: { name: 'GIZ Gaza', name_ar: 'جي آي زد' } })).status, 200);
+  assert.equal((await call(env, 'PUT', `/api/projects/${a}`, { cookie: u.hr.cookie, body: { name: 'GIZ Gaza', name_ar: 'أصوات الصمود' } })).status, 200);
   assert.equal(await db.prepare('SELECT funder FROM employee_projects WHERE employee_id = 2').first('funder'), 'GIZ Gaza');
-  assert.equal(await db.prepare('SELECT project FROM volunteers').first('project'), 'GIZ Gaza');
+  // الاسم القديم صار بديلاً: يُعرف به المشروع في التوزيع والاستيراد
+  const put = await call(env, 'PUT', '/api/employees/3/projects', { cookie: u.hr.cookie, body: { allocations: [{ funder: 'giz', share: 1, ...base }] } });
+  assert.equal(put.status, 200);
+  assert.equal(await db.prepare('SELECT funder FROM employee_projects WHERE employee_id = 3').first('funder'), 'GIZ Gaza');
+  assert.equal((await call(env, 'POST', '/api/projects', { cookie: u.hr.cookie, body: { name: 'Giz Germany' } })).status, 400, 'الاسم البديل لا يُنشأ مشروعاً جديداً');
 });
 
 test('لا تكرار ولا حذف لمشروع مستخدم؛ الموظف لا يرى السجل', async () => {
