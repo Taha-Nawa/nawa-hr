@@ -48,9 +48,12 @@ export default async function render({ params }) {
   const RANK = { now: 0, next: 1, past: 2 };
   for (const e of people.values()) {
     e.segs.sort((x, y) => (x.from < y.from ? -1 : 1));
-    e.phases = new Set(e.segs.map((s) => phaseOf(s.from, s.to, today)));
+    // من انتهت خدمته لا يُحسب حالياً على المشروع حتى لو بقي توزيعه مفتوحاً (يُنبَّه عليه لتصحيحه)
+    e.ended = e.employeeStatus !== 'active';
+    e.stale = e.ended && e.segs.some((s) => s.to >= today);
+    e.phases = new Set(e.segs.map((s) => (e.ended ? 'past' : phaseOf(s.from, s.to, today))));
     e.phase = [...e.phases].sort((x, y) => RANK[x] - RANK[y])[0];
-    e.main = e.segs.find((s) => phaseOf(s.from, s.to, today) === e.phase);
+    e.main = e.segs.find((s) => phaseOf(s.from, s.to, today) === e.phase) || e.segs[e.segs.length - 1];
     const mine = d.others.filter((o) => o.employeeId === e.employeeId);
     const first = e.segs[0].from;
     const last = e.segs[e.segs.length - 1].to;
@@ -60,7 +63,8 @@ export default async function render({ params }) {
   }
   const all = [...people.values()].sort((x, y) => RANK[x.phase] - RANK[y.phase] || x.name.localeCompare(y.name, 'ar'));
   const count = (ph) => all.filter((e) => e.phases.has(ph)).length;
-  const fte = d.allocations.filter((a) => phaseOf(a.from, a.to, today) === 'now').reduce((s, a) => s + a.share, 0);
+  const fte = d.allocations.filter((a) => a.employeeStatus === 'active' && phaseOf(a.from, a.to, today) === 'now').reduce((s, a) => s + a.share, 0);
+  const stale = all.filter((e) => e.stale);
   const liveCon = (x) => x.from && x.to && phaseOf(x.from, x.to, today) === 'now';
 
   // ------------------------------------------------ المحور الزمني المشترك
@@ -112,6 +116,8 @@ export default async function render({ params }) {
   function drawEmployees() {
     const rows = all.filter((e) => empFilter === 'all' || e.phases.has(empFilter));
     return [
+      stale.length ? h('div', { class: 'pj-alert', role: 'note' }, h('b', null, `${stale.length} ${stale.length === 1 ? 'موظف انتهت خدمته' : 'موظفين انتهت خدمتهم'} وما زال توزيعه على المشروع مفتوحاً. `),
+        'لا يُحسبون ضمن الحاليين ولا التحميل الفعلي هنا. أغلق توزيع كل منهم بتاريخ انتهاء خدمته من بطاقته حتى لا يظهر في التايم شيت والتقارير.') : null,
       h('div', { class: 'pj-bar' },
         pills(empFilter, (v) => { empFilter = v; draw(); }, [['now', 'الحاليون', count('now')], ['next', 'القادمون', count('next')], ['past', 'السابقون', count('past')], ['all', 'الكل', all.length]]),
         h('div', { class: 'pj-legend' },
@@ -125,7 +131,8 @@ export default async function render({ params }) {
             h('span', { class: 'pj-who-t' }, h('b', null, e.name),
               h('small', null, [e.jobTitle, e.code].filter(Boolean).join(' · '), e.employeeStatus !== 'active' ? ' · انتهت خدمته' : ''))),
           h('div', { class: 'pj-time' }, track(e),
-            h('div', { class: 'pj-when' }, h('span', { class: `pj-state ${e.phase}` }, PHASE[e.phase]),
+            h('div', { class: 'pj-when' }, h('span', { class: `pj-state ${e.phase}` }, e.ended ? 'انتهت خدمته' : PHASE[e.phase]),
+              e.stale ? h('span', { class: 'pj-warn' }, 'التوزيع ما زال مفتوحاً — يحتاج إغلاقاً') : null,
               e.segs.map((s) => h('span', { class: 'pj-range' }, `${dmy(s.from)} ← ${dmy(s.to)}`))),
             e.before || e.along.length || e.after ? h('div', { class: 'pj-moves' },
               e.before ? moveChip('before', e.before) : null, e.along.map((o) => moveChip('along', o)), e.after ? moveChip('after', e.after) : null) : null),
