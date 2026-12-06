@@ -141,7 +141,7 @@ export function registerProjectRoutes(add, { bad, forbidden, notFound, readJson,
   add('GET', '/api/projects', async ({ db, user, env }) => {
     if (!can(user, 'project.read')) return forbidden();
     const projects = await listProjects(db, today(env));
-    return json({ ok: true, canManage: can(user, 'project.manage'), projects, similar: similarGroups(projects) });
+    return json({ ok: true, canManage: can(user, 'project.manage'), canContracts: canContracts(user), projects, similar: similarGroups(projects) });
   });
 
   // قائمة مختصرة لاختيار المشروع في التوزيع

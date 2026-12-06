@@ -101,7 +101,9 @@ export default async function render({ params }) {
     h('span', { class: 'pj-move-p' }, pct(o.share)));
 
   // ------------------------------------------------ التبويبات
-  let tab = 'emp';
+  // التبويب من الرابط (#/projects/5/prov) كي تفتح الروابط والأرقام على المكان المقصود مباشرة
+  const TAB_KEYS = ['emp', 'con', 'prov', 'vol'];
+  let tab = TAB_KEYS.includes(params.tab) && (params.tab !== 'con' || d.contracts) ? params.tab : 'emp';
   let empFilter = count('now') ? 'now' : 'all';
   let conFilter = 'now';
   const panel = h('section', { class: 'pj-panel', role: 'tabpanel' });
@@ -171,7 +173,12 @@ export default async function render({ params }) {
   }
 
   function draw() {
-    clear(tabsBar).append(...TABS.map(([k, t, n]) => h('button', { type: 'button', role: 'tab', class: `pj-tab${k === tab ? ' on' : ''}`, 'aria-selected': String(k === tab), onclick: () => { tab = k; draw(); } },
+    clear(tabsBar).append(...TABS.map(([k, t, n]) => h('button', { type: 'button', role: 'tab', class: `pj-tab${k === tab ? ' on' : ''}`, 'aria-selected': String(k === tab), onclick: () => {
+      tab = k;
+      // تحديث الرابط دون إعادة تحميل الصفحة، فيبقى زر الرجوع ونسخ الرابط يعملان
+      history.replaceState(null, '', `#/projects/${id}${k === 'emp' ? '' : `/${k}`}`);
+      draw();
+    } },
       t, h('span', { class: 'pj-tab-n' }, String(n)))));
     clear(panel).append(...[].concat(tab === 'emp' ? drawEmployees() : tab === 'con' ? drawContracts() : tab === 'prov' ? drawProviders() : drawVolunteers()));
   }
