@@ -154,13 +154,14 @@ export default async function render() {
         ['الاسم المعتمد', 'الاسم بالعربية', 'الممول', 'الموظفون الحاليون', 'الاستخدام', 'الحالة', ''].map((t) => h('th', null, t)))),
       h('tbody', null, rows.map((p) => h('tr', null,
         data.canManage ? h('td', null, h('input', { type: 'checkbox', 'aria-label': `تحديد ${p.name}`, checked: picked.has(p.id), onchange: (e) => { if (e.target.checked) picked.add(p.id); else picked.delete(p.id); drawTools(); } })) : null,
-        h('td', { dir: 'auto' }, h('b', null, p.name), p.aliases?.length ? h('div', { class: 'small muted', title: p.aliases.join('\n') }, `ويُعرف أيضاً بـ ${p.aliases.length} ${p.aliases.length === 1 ? 'اسم' : 'أسماء'} أخرى`) : null),
+        h('td', { dir: 'auto' }, h('a', { class: 'prj-link', href: `#/projects/${p.id}` }, h('b', null, p.name)), p.aliases?.length ? h('div', { class: 'small muted', title: p.aliases.join('\n') }, `ويُعرف أيضاً بـ ${p.aliases.length} ${p.aliases.length === 1 ? 'اسم' : 'أسماء'} أخرى`) : null),
         h('td', null, p.name_ar || '—'),
         h('td', { dir: 'auto' }, p.donor || '—'),
-        h('td', { class: 'num' }, p.current || '—'),
-        h('td', { class: 'small' }, usage(p)),
+        h('td', { class: 'num' }, p.current ? h('a', { href: `#/projects/${p.id}`, title: 'عرض الموظفين وفتراتهم' }, String(p.current)) : '—'),
+        h('td', { class: 'small' }, total(p) ? h('a', { href: `#/projects/${p.id}`, title: 'عرض التفاصيل' }, usage(p)) : usage(p)),
         h('td', null, h('span', { class: `chip ${p.status === 'active' ? 'chip-present' : 'chip-absent'}` }, p.status === 'active' ? 'نشط' : 'مغلق')),
-        h('td', null, data.canManage ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => projectDialog({ p, onDone: load }) }, 'تعديل') : null))))));
+        h('td', { class: 'prj-row-acts' }, h('a', { class: 'btn btn-sm', href: `#/projects/${p.id}` }, 'عرض'),
+          data.canManage ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => projectDialog({ p, onDone: load }) }, 'تعديل') : null))))));
   }
 
   async function load() {

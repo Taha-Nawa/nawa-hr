@@ -103,3 +103,24 @@ test('لا تكرار ولا حذف لمشروع مستخدم؛ الموظف ل�
   assert.equal(n.status, 200);
   assert.equal((await call(env, 'DELETE', `/api/projects/${n.body.project.id}`, { cookie: u.hr.cookie })).status, 200);
 });
+
+test('تفاصيل المشروع: الفترات وما قبلها وبعدها، والعقود لمن له صلاحيتها فقط وبلا بيانات مالية', async () => {
+  const { db, env, u, ins } = await world();
+  const a = await ins('GIZ');
+  const b = await ins('UNDP');
+  await db.prepare(`INSERT INTO employee_projects (employee_id, funder, share, from_date, to_date, project_id) VALUES
+    (2, 'UNDP', 1, '2025-01-01', '2025-12-31', ?2), (2, 'GIZ', 0.5, '2026-01-01', '2026-12-31', ?1), (2, 'UNDP', 0.5, '2026-01-01', '2026-12-31', ?2)`).bind(a, b).run();
+  await db.prepare("INSERT INTO contracts (name, project, d_from, d_to, rate, iban) VALUES ('مقدم', 'giz', '2026-01-01', '2026-06-30', 100, 'PS00')").run();
+  const r = await call(env, 'GET', `/api/projects/${a}`, { cookie: u.hr.cookie });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.allocations.length, 1);
+  assert.equal(r.body.others.length, 2, 'ما قبلها وما يتزامن معها');
+  assert.equal(r.body.contracts.length, 1);
+  assert.equal(r.body.contracts[0].rate, undefined);
+  assert.equal(r.body.contracts[0].iban, undefined);
+  const dir = await call(env, 'GET', `/api/projects/${a}`, { cookie: u.dir.cookie });
+  assert.equal(dir.status, 200);
+  assert.equal(dir.body.contracts, null, 'المدير العام بلا صلاحية العقود لا يراها');
+  assert.equal((await call(env, 'GET', `/api/projects/${a}`, { cookie: u.emp.cookie })).status, 403);
+  assert.equal((await call(env, 'GET', '/api/projects/options', { cookie: u.hr.cookie })).status, 200);
+});

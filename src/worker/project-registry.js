@@ -8,6 +8,7 @@
  *  - النظام يقترح الأسماء المتشابهة فقط؛ الدمج قرار بشري ويُسجَّل في سجل التدقيق.
  */
 import { json, clip, isDate } from './util.js';
+import { canContracts } from './authz.js';
 
 const hasArabic = (s) => /[\u0600-\u06FF]/.test(String(s || ''));
 
@@ -141,6 +142,29 @@ export function registerProjectRoutes(add, { bad, forbidden, notFound, readJson,
     if (!can(user, 'project.read') && !can(user, 'employee.update')) return forbidden();
     const r = await db.prepare('SELECT id, name, name_ar, donor, status FROM projects ORDER BY name').all();
     return json({ ok: true, projects: r.results, canManage: can(user, 'project.manage') });
+  });
+
+  // تفاصيل مشروع: من عليه ومتى (مع ما قبله وبعده لكل موظف)، والعقود ومزوّدو الخدمة والمتطوعون المرتبطون به
+  add('GET', '/api/projects/:id', async ({ db, user, params, env }) => {
+    if (!can(user, 'project.read')) return forbidden();
+    const id = Number(params.id);
+    const p = (await listProjects(db, today(env))).find((x) => x.id === id);
+    if (!p) return notFound('المشروع');
+    const own = (col) => `(trim(${col}) = ?1 COLLATE NOCASE OR EXISTS (SELECT 1 FROM project_aliases a WHERE a.project_id = ?2 AND a.alias = trim(${col})))`;
+    const allocations = (await db.prepare(`SELECT ep.employee_id AS employeeId, e.code, e.name, e.job_title AS jobTitle, e.status AS employeeStatus,
+        ep.share, ep.from_date AS "from", ep.to_date AS "to"
+      FROM employee_projects ep JOIN employees e ON e.id = ep.employee_id WHERE ep.project_id = ? ORDER BY e.name, ep.from_date`).bind(id).all()).results;
+    const ids = [...new Set(allocations.map((a) => a.employeeId))];
+    const others = ids.length ? (await db.prepare(`SELECT employee_id AS employeeId, funder, share, from_date AS "from", to_date AS "to" FROM employee_projects
+      WHERE employee_id IN (SELECT value FROM json_each(?1)) AND (project_id IS NULL OR project_id <> ?2) ORDER BY from_date`).bind(JSON.stringify(ids), id).all()).results : [];
+    const providers = (await db.prepare(`SELECT x.id, x.code, x.name, x.service, x.contract_start AS "from", x.contract_end AS "to", x.active, c.name AS center
+      FROM providers x LEFT JOIN centers c ON c.id = x.center_id WHERE ${own('x.project')} ORDER BY x.contract_end DESC, x.name`).bind(p.name, id).all()).results;
+    const volunteers = (await db.prepare(`SELECT x.id, x.name, x.active, c.name AS center FROM volunteers x LEFT JOIN centers c ON c.id = x.center_id
+      WHERE ${own('x.project')} ORDER BY x.name`).bind(p.name, id).all()).results;
+    // العقود لمن له صلاحية العقود فقط، وبلا أي بيانات مالية أو شخصية
+    const contracts = canContracts(user) ? (await db.prepare(`SELECT x.id, x.seq, x.name, x.service, x.d_from AS "from", x.d_to AS "to", x.status
+      FROM contracts x WHERE ${own('x.project')} ORDER BY x.d_from DESC, x.seq DESC`).bind(p.name, id).all()).results : null;
+    return json({ ok: true, today: today(env), project: p, allocations, others, providers, volunteers, contracts });
   });
 
   add('POST', '/api/projects', async ({ request, db, user }) => {

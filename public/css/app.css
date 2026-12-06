@@ -1909,3 +1909,23 @@ button.oc-sum:disabled { opacity: 0.5; cursor: default; }
 .prj-opt > .small { grid-column: 2; }
 .alloc-pick { display: flex; gap: 6px; align-items: center; }
 .alloc-pick select { flex: 1; min-width: 0; }
+.prj-link { color: inherit; text-decoration: none; }
+.prj-link:hover b { text-decoration: underline; }
+.prj-row-acts { white-space: nowrap; display: flex; gap: 6px; }
+.prj-facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0 4px; font-size: .92rem; }
+.prj-facts dt { color: var(--muted, #6b6b6b); }
+.prj-facts dd { margin: 0; }
+.prj-tabs { margin: 8px 0 12px; }
+/* الشريط الزمني لفترات الموظفين على المشروع */
+.tl { margin: 10px 0 14px; border: 1px solid var(--line-2); border-radius: 12px; padding: 8px 10px; overflow-x: auto; }
+.tl-row { display: grid; grid-template-columns: minmax(120px, 190px) minmax(320px, 1fr); gap: 10px; align-items: center; min-height: 26px; }
+.tl-axis { min-height: 18px; color: var(--muted, #6b6b6b); font-size: .75rem; }
+.tl-name { font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-track { position: relative; height: 16px; border-radius: 8px; background: var(--line-2, #eee); }
+.tl-axis .tl-track { background: none; }
+.tl-year { position: absolute; top: 0; transform: translateX(50%); }
+.tl-seg { position: absolute; top: 0; height: 100%; border-radius: 8px; font-size: .68rem; line-height: 16px; color: #fff; text-align: center; overflow: hidden; }
+.tl-seg.now { background: var(--brand, #8b1e1e); }
+.tl-seg.past { background: #a7a7a7; }
+.tl-seg.next { background: var(--gold, #c9a227); }
+.tl-today { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #1f6f43; z-index: 1; }
