@@ -52,7 +52,8 @@ export default async function render({ params }) {
     h('div', { class: 'psign' }, pf('الاسم:', approved || rejected ? r.decidedByName || r.decidedBy : ''), pf('التوقيع والتاريخ:', '')),
     h('footer', { class: 'pfoot' },
       h('span', null, 'صفحة | 1'),
-      h('span', { class: 'pmeta' },
+      // بيانات النظام (رقم الطلب، النوع، المحتسب) للمعاينة على الشاشة فقط: النموذج الورقي الأصلي لا يحويها
+      h('span', { class: 'pmeta no-print' },
         h('span', null, `طلب رقم ${r.id}`),
         approved && r.leaveType ? h('span', null, `النوع في السجل: ${r.leaveType}`) : null,
         r.medicalBy ? h('span', null, 'ورقة طبية: مؤكَّدة') : null,
