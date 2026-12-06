@@ -74,7 +74,7 @@
       var p = cfg.projects.filter(function (x) { return x.name.trim() === pf.value.trim(); })[0];
       var a = sig(SIG.accountant);
       if (p && p.accountant && p.accountant.name && a && (!a.value.trim() || a.classList.contains('po-auto'))) {
-        var was = applying; applying = true; setAuto(a, p.accountant.name); applying = was;
+        var was = applying; applying = true; setAuto(a, p.accountant.name); var dd = document.getElementById('nawaDd'); if (dd) dd.style.display = 'none'; applying = was;
       }
     }, 200);
   }, true);
@@ -94,6 +94,7 @@
     window.__nawaApply(d);
     var k = keyed(); Object.keys(k).forEach(function (x) { if (k[x]) k[x].classList.remove('po-auto'); });
     (d.auto || []).forEach(function (x) { if (k[x]) { k[x].classList.add('po-auto'); k[x].title = 'تعبئة تلقائية — يمكنك تعديلها'; } });
+    tidy();
     setTimeout(function () { applying = false; }, 300);
   }
 
@@ -171,7 +172,14 @@
       setAuto(metaField('project'), hits[0].name); setAuto(metaField('donor'), hits[0].donor);
       if (hits[0].accountant && hits[0].accountant.name) setAuto(sig(SIG.accountant), hits[0].accountant.name);
     }
+    tidy();
     setTimeout(function () { applying = false; }, 300);
+  }
+
+  // بعد أي تعبئة برمجية: إغلاق قائمة الاقتراحات التي فتحها حدث input، وإزالة رمز العملة من حقلها كما يفعل النموذج عند أي نقرة
+  function tidy() {
+    var dd = document.getElementById('nawaDd'); if (dd) dd.style.display = 'none';
+    document.dispatchEvent(new Event('change'));
   }
 
   function readonly() {
