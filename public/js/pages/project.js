@@ -106,6 +106,7 @@ export default async function render({ params }) {
   let tab = TAB_KEYS.includes(params.tab) && (params.tab !== 'con' || d.contracts) ? params.tab : 'emp';
   let empFilter = count('now') ? 'now' : 'all';
   let conFilter = 'now';
+  let provFilter = d.providers.some((x) => x.active) ? 'live' : 'all';
   const panel = h('section', { class: 'pj-panel', role: 'tabpanel' });
   const tabsBar = h('div', { class: 'pj-tabs', role: 'tablist' });
   const TABS = [
@@ -159,11 +160,15 @@ export default async function render({ params }) {
   }
 
   function drawProviders() {
-    return d.providers.length ? h('div', { class: 'pj-cards' }, d.providers.map((x) => h('a', { class: 'pj-card link', href: `#/providers/${x.id}` },
+    const rows = d.providers.filter((x) => provFilter === 'all' || x.active);
+    return [
+      h('div', { class: 'pj-bar' }, pills(provFilter, (v) => { provFilter = v; draw(); }, [['live', 'الفعّالون', d.providers.filter((x) => x.active).length], ['all', 'الكل', d.providers.length]])),
+      rows.length ? h('div', { class: 'pj-cards' }, rows.map((x) => h('a', { class: 'pj-card link', href: `#/providers/${x.id}` },
       h('div', { class: 'pj-card-top' }, h('span', { class: 'pj-card-n' }, x.code), h('span', { class: `pj-badge ${x.active ? 'live' : 'off'}` }, x.active ? 'فعّال' : 'غير فعّال')),
       h('b', { class: 'pj-card-t' }, x.name),
       h('span', { class: 'pj-card-s' }, [short(x.service, 50), x.center].filter(Boolean).join(' · ') || '—'),
-      h('span', { class: 'pj-card-d' }, `${dmy(x.from)} ← ${dmy(x.to)}`)))) : empty('لا مزوّدي خدمة مرتبطين بهذا المشروع.');
+      h('span', { class: 'pj-card-d' }, `${dmy(x.from)} ← ${dmy(x.to)}`)))) : empty('لا مزوّدي خدمة في هذا التصنيف.'),
+    ];
   }
 
   function drawVolunteers() {
