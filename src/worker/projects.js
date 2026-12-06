@@ -47,8 +47,8 @@ export function replaceStatements(db, employeeId, rows) {
     db.prepare('DELETE FROM employee_projects WHERE employee_id = ?').bind(employeeId),
     db
       .prepare(
-        `INSERT INTO employee_projects (employee_id, funder, share, from_date, to_date)
-         SELECT ?1, json_extract(value,'$.funder'), json_extract(value,'$.share'), json_extract(value,'$.from'), json_extract(value,'$.to')
+        `INSERT INTO employee_projects (employee_id, funder, share, from_date, to_date, project_id)
+         SELECT ?1, json_extract(value,'$.funder'), json_extract(value,'$.share'), json_extract(value,'$.from'), json_extract(value,'$.to'), json_extract(value,'$.projectId')
          FROM json_each(?2) WHERE true`,
       )
       .bind(employeeId, JSON.stringify(rows)),

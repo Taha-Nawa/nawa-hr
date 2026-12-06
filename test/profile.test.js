@@ -159,6 +159,7 @@ test('PUT توزيع موظف: يتحقق ويستبدل ويُدوَّن في �
   const { db, env } = await apiEnv();
   await seedOrg(db);
   const hr = await login(db, 'hr@nawaculture.org', 'hr');
+  await db.prepare('INSERT INTO projects (name) VALUES (?), (?)').bind(A, B).run();
   const put = (id, allocations) => call(env, 'PUT', `/api/employees/${id}/projects`, { cookie: hr.cookie, body: { allocations } });
   assert.equal((await put(2, [row(A, 0.6), row(B, 0.4)])).status, 200);
   assert.equal((await put(2, [row(A, 0.6), row(B, 0.3)])).status, 400);

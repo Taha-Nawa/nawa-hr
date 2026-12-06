@@ -90,6 +90,7 @@ async function runBatches(batches, url, onProgress) {
   const all = batches.reduce((n, b) => n + b.length, 0);
   let done = 0;
   let offset = 0;
+  const newProjects = new Set();
   for (const rows of batches) {
     const r = await post(url, { rows });
     total.imported += r.imported ?? r.employees ?? 0;
@@ -97,11 +98,13 @@ async function runBatches(batches, url, onProgress) {
     total.skipped += r.skipped || 0;
     total.unmatched += r.unmatched || 0;
     if (r.warning) total.warning = r.warning;
+    for (const n of r.newProjects || []) newProjects.add(n);
     for (const x of r.rejected || []) total.rejected.push({ ...x, row: x.row ? x.row + offset : x.row });
     offset += rows.length;
     done += rows.length;
     onProgress(done, all);
   }
+  if (newProjects.size) total.warning = `${total.warning ? `${total.warning} ` : ''}أُضيفت ${newProjects.size} أسماء مشاريع جديدة إلى سجل المشاريع: ${[...newProjects].join('، ')}. راجعها من صفحة «المشاريع» وادمج المكرر منها.`;
   return total;
 }
 

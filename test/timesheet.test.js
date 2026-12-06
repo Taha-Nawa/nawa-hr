@@ -346,6 +346,7 @@ test('API: إعداد ساعات التايم شيت — الكتابة للمس
   assert.deepEqual([read.body.config.periods[0].extraRow, read.body.dayHours, read.body.canEdit], ['other', 6.5, false]);
 
   // 4 مشاريع للموظف 2 (50 + 25 + 15 + 10)
+  await db.prepare("INSERT INTO projects (name) VALUES ('A'), ('B'), ('C'), ('D')").run();
   const four = [['A', 0.5], ['B', 0.25], ['C', 0.15], ['D', 0.1]].map(([funder, share]) => ({ funder, share, from: '2026-01-01', to: '2026-12-31' }));
   const put = await call(env, 'PUT', '/api/employees/2/projects', { cookie: hr.cookie, body: { allocations: four } });
   assert.equal(put.status, 200, JSON.stringify(put.body));

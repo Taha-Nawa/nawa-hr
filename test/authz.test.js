@@ -102,6 +102,8 @@ const WRITE = {
   mailStatus: (e, c) => call(e, 'GET', '/api/settings/mail', { cookie: c }),
   mailTest: (e, c) => call(e, 'POST', '/api/settings/mail/test', { cookie: c, body: {} }),
   putLinks: (e, c) => call(e, 'PUT', '/api/links', { cookie: c, body: { links: [{ title: 'اختبار', url: 'https://example.org/x', audience: 'staff' }] } }),
+  listProjects: (e, c) => call(e, 'GET', '/api/projects', { cookie: c }),
+  createProject: (e, c) => call(e, 'POST', '/api/projects', { cookie: c, body: { name: `P-${Math.random().toString(36).slice(2)}` } }),
   putPoConfig: (e, c) => call(e, 'PUT', '/api/po/config', { cookie: c, body: { config: { projects: [] } } }),
   putPortal: (e, c) => call(e, 'PUT', '/api/portal', { cookie: c, body: { apps: [{ name: 'اختبار', url: 'https://example.org/x', category: 'it', roles: ['admin'] }] } }),
 };
@@ -129,6 +131,8 @@ const MATRIX = {
   putLinks: [403, 403, 403, 403, 200],
   putPortal: [403, 403, 403, 403, 200],
   putPoConfig: [403, 403, 403, 403, 200],
+  listProjects: [403, 403, 200, 200, 200],
+  createProject: [403, 403, 200, 403, 200],
   listVolunteers: [403, 403, 200, 200, 200],
   createVolunteer: [403, 403, 201, 403, 201],
   saveVolunteerMonth: [403, 403, 404, 403, 404],
@@ -162,7 +166,7 @@ for (const [action, expected] of Object.entries(MATRIX)) {
 }
 
 test('المصفوفة تغطي كل إجراءات authz.ACTIONS الفعلية (لا إجراء بلا اختبار)', () => {
-  const covered = new Set(['backup.export', 'volunteer.manage', 'volunteer.read', 'provider.manage', 'provider.read', 'gates.read', 'employee.create', 'employee.update', 'badge.manage', 'center.manage', 'settings.read', 'settings.write', 'device.manage', 'user.manage', 'audit.read', 'holiday.write', 'import.run', 'recompute.run', 'links.manage', 'portal.manage', 'po.config', 'balance.manage', 'emergency.manage', 'exception.manage', 'insights.read', 'header.manage', 'day.correct', 'org.read', 'employee.lifecycle', 'maternity.manage', 'special.manage', 'deputy.manage', 'announce.manage']);
+  const covered = new Set(['backup.export', 'volunteer.manage', 'volunteer.read', 'provider.manage', 'provider.read', 'gates.read', 'employee.create', 'employee.update', 'badge.manage', 'center.manage', 'settings.read', 'settings.write', 'device.manage', 'user.manage', 'audit.read', 'holiday.write', 'import.run', 'recompute.run', 'links.manage', 'portal.manage', 'po.config', 'project.read', 'project.manage', 'balance.manage', 'emergency.manage', 'exception.manage', 'insights.read', 'header.manage', 'day.correct', 'org.read', 'employee.lifecycle', 'maternity.manage', 'special.manage', 'deputy.manage', 'announce.manage']);
   const uncovered = Object.keys(ACTIONS).filter((a) => !covered.has(a));
   assert.deepEqual(uncovered.sort(), []);
 });

@@ -43,6 +43,7 @@ import { registerOrgRoutes, closeAccessStatements } from './org.js';
 import { registerPlanRoutes } from './plans.js';
 import { registerPortalRoutes } from './portal.js';
 import { registerPoRoutes } from './po.js';
+import { registerProjectRoutes, findProject } from './project-registry.js';
 import { registerLoginRoutes, resetLoginStatements, DEVICE_COOKIE, clearDeviceCookie } from './login.js';
 
 const MAX_BODY = 64 * 1024;
@@ -110,6 +111,7 @@ registerOrgRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
 registerPlanRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
 registerPortalRoutes(add, { bad, forbidden, readJson, auditStmt, can });
 registerPoRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
+registerProjectRoutes(add, { bad, forbidden, notFound, readJson, auditStmt, can, today: (env) => localDate(tzOf(env), nowOf(env)) });
 const { establish } = registerLoginRoutes(add, { bad, readJson, auditStmt });
 
 /** يُرجع Response أو null إن لم يطابق أي مسار. */
@@ -333,6 +335,13 @@ add('PUT', '/api/employees/:id/projects', async ({ request, db, user, params }) 
   if (!(await db.prepare('SELECT 1 AS x FROM employees WHERE id = ?').bind(id).first())) return notFound('الموظف');
   const v = validateAllocations(body.allocations);
   if (v.error) return bad(v.error);
+  // المشروع يُختار من سجل المشاريع: يُكتب باسمه المعتمد ويُربط برقمه
+  for (const r of v.rows) {
+    const p = await findProject(db, r.funder);
+    if (!p) return bad(`المشروع «${r.funder}» غير موجود في سجل المشاريع. أضفه أولاً من «المشاريع» أو اختره من القائمة.`);
+    r.funder = p.name;
+    r.projectId = p.id;
+  }
   await db.batch([...replaceStatements(db, id, v.rows), auditStmt(db, user, 'employee.projects', 'employee', id, { rows: v.rows.length })]);
   return json({ ok: true, allocations: v.rows });
 });
@@ -930,21 +939,35 @@ add('POST', '/api/import/projects', async ({ request, db, user }) => {
     if (v.error) rejected.push({ code, reason: v.error });
     else for (const x of v.rows) good.push({ code, ...x });
   }
+  // ربط كل صف بسجل المشاريع؛ الاسم غير الموجود يُضاف للسجل تلقائياً ويُبلَّغ به (ليُراجع ويُدمج إن كان تكراراً)
+  const created = [];
+  const seenP = new Map();
+  for (const g of good) {
+    let p = seenP.get(g.funder.toLowerCase()) || (await findProject(db, g.funder));
+    if (!p) {
+      const r = await db.prepare('INSERT INTO projects (name) VALUES (?)').bind(g.funder).run();
+      p = { id: r.meta.last_row_id, name: g.funder };
+      created.push(g.funder);
+    }
+    seenP.set(g.funder.toLowerCase(), p);
+    g.funder = p.name;
+    g.projectId = p.id;
+  }
   const codes = [...new Set(good.map((g) => g.code))];
   if (codes.length) {
     await db.batch([
       db.prepare('DELETE FROM employee_projects WHERE employee_id IN (SELECT id FROM employees WHERE code IN (SELECT value FROM json_each(?)))').bind(JSON.stringify(codes)),
       db
         .prepare(
-          `INSERT INTO employee_projects (employee_id, funder, share, from_date, to_date)
-           SELECT e.id, json_extract(j.value,'$.funder'), json_extract(j.value,'$.share'), json_extract(j.value,'$.from'), json_extract(j.value,'$.to')
+          `INSERT INTO employee_projects (employee_id, funder, share, from_date, to_date, project_id)
+           SELECT e.id, json_extract(j.value,'$.funder'), json_extract(j.value,'$.share'), json_extract(j.value,'$.from'), json_extract(j.value,'$.to'), json_extract(j.value,'$.projectId')
            FROM json_each(?) j JOIN employees e ON e.code = json_extract(j.value,'$.code') WHERE true`,
         )
         .bind(JSON.stringify(good)),
-      auditStmt(db, user, 'import.projects', 'employee_projects', null, { employees: codes.length, rows: good.length, rejected: rejected.length }),
+      auditStmt(db, user, 'import.projects', 'employee_projects', null, { employees: codes.length, rows: good.length, rejected: rejected.length, newProjects: created.length }),
     ]);
   }
-  return json({ ok: true, employees: codes.length, rows: good.length, rejected });
+  return json({ ok: true, employees: codes.length, rows: good.length, rejected, newProjects: created });
 });
 
 add('POST', '/api/import/badges', async ({ request, db, user }) => {

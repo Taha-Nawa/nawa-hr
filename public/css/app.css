@@ -1895,3 +1895,17 @@ button.oc-sum:disabled { opacity: 0.5; cursor: default; }
 
 /* زر العودة إلى البوابة داخل نظام الشؤون الإدارية */
 .to-portal { display: inline-flex; align-items: center; gap: 6px; }
+
+/* سجل المشاريع */
+.prj-review { margin-bottom: 16px; border-inline-start: 4px solid var(--warn, #c9a227); }
+.prj-review h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.prj-groups { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.prj-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 10px; }
+.prj-names { display: flex; flex-wrap: wrap; gap: 6px; }
+.prj-acts { display: flex; gap: 6px; }
+.prj-merge { display: grid; gap: 8px; margin: 12px 0; }
+.prj-opt { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; cursor: pointer; }
+.prj-opt.on { border-color: var(--brand, #8b1e1e); box-shadow: 0 0 0 1px var(--brand, #8b1e1e) inset; }
+.prj-opt > .small { grid-column: 2; }
+.alloc-pick { display: flex; gap: 6px; align-items: center; }
+.alloc-pick select { flex: 1; min-width: 0; }

@@ -193,7 +193,14 @@ export default async function render({ user, params }) {
   }
 
   // تحرير التوزيع: من 1 إلى MAX_CONCURRENT مشاريع متزامنة، ومجموع النسب 100% في كل فترة (فحص فوري، والخادم يراجع)
-  function allocationDialog(current) {
+  async function allocationDialog(current) {
+    let options = [];
+    let canAddProject = false;
+    try {
+      const r = await get('/api/projects/options');
+      options = r.projects;
+      canAddProject = r.canManage;
+    } catch (ex) { toast(ex.message, 'err'); return; }
     const year = todayLocal().slice(0, 4);
     const rows = current.length
       ? current.map((a) => ({ funder: a.funder, percent: Math.round(a.share * 10000) / 100, from: a.from, to: a.to }))
@@ -209,9 +216,40 @@ export default async function render({ user, params }) {
         ...c.problems.map((p) => h('span', { class: 'chip chip-absent' }, p)));
       save.disabled = !c.valid;
     }
+    // المشروع يُختار من سجل المشاريع الموحّد (لا كتابة حرة)؛ المغلق يظهر فقط إن كان مختاراً من قبل
+    function projectPicker(r) {
+      const lower = (x) => String(x || '').toLowerCase();
+      const known = options.some((o) => lower(o.name) === lower(r.funder));
+      const sel = h('select', { 'aria-label': 'المشروع', required: true, onchange: (e) => { r.funder = e.target.value; check(); } },
+        h('option', { value: '' }, '— اختر المشروع —'),
+        options.filter((o) => o.status === 'active' || lower(o.name) === lower(r.funder)).map((o) => h('option', { value: o.name, selected: lower(o.name) === lower(r.funder) },
+          `${o.name}${o.name_ar ? ` — ${o.name_ar}` : ''}${o.status === 'closed' ? ' (مغلق)' : ''}`)),
+        r.funder && !known ? h('option', { value: r.funder, selected: true }, `${r.funder} (غير مسجّل)`) : null);
+      return h('div', { class: 'alloc-pick' }, sel,
+        canAddProject ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: 'إضافة مشروع غير موجود في القائمة', onclick: async () => {
+          const nameIn = h('input', { type: 'text', maxlength: 200, required: true, dir: 'auto' });
+          const donorIn = h('input', { type: 'text', maxlength: 200, dir: 'auto' });
+          const e2 = h('div', { class: 'notice notice-err', hidden: true, role: 'alert' });
+          const d2 = dialog({ title: 'مشروع جديد', content: h('form', { class: 'form-grid', onsubmit: async (ev) => {
+            ev.preventDefault();
+            try {
+              const x = await post('/api/projects', { name: nameIn.value, donor: donorIn.value });
+              options.push({ ...x.project, status: 'active' });
+              options.sort((a, b) => a.name.localeCompare(b.name));
+              r.funder = x.project.name;
+              d2.close();
+              toast('أُضيف المشروع إلى السجل');
+              drawRows();
+            } catch (ex) { e2.textContent = ex.message; e2.hidden = false; }
+          } },
+          h('p', { class: 'field-hint span-all' }, 'تأكّد أولاً أن المشروع غير موجود في القائمة باسم آخر. يمكن إكمال بياناته لاحقاً من صفحة «المشاريع».'),
+          h('div', { class: 'span-all' }, field('اسم المشروع المعتمد', nameIn)), h('div', { class: 'span-all' }, field('الجهة الممولة', donorIn)), h('div', { class: 'span-all' }, e2),
+          h('div', { class: 'dlg-actions span-all' }, h('button', { type: 'button', class: 'btn', onclick: () => d2.close() }, 'إلغاء'), h('button', { type: 'submit', class: 'btn btn-primary' }, 'إضافة'))) });
+        } }, '+ جديد') : null);
+    }
     function drawRows() {
       clear(list).append(...rows.map((r, i) => h('div', { class: 'alloc-row' },
-        h('input', { dir: 'ltr', lang: 'en', value: r.funder, placeholder: 'اسم المشروع / الممول', maxlength: '300', 'aria-label': 'المشروع', oninput: (e) => { r.funder = e.target.value; check(); } }),
+        projectPicker(r),
         h('input', { type: 'number', min: '0.01', max: '100', step: '0.01', inputmode: 'decimal', value: r.percent, 'aria-label': 'النسبة %', title: 'النسبة %', oninput: (e) => { r.percent = Number(e.target.value); check(); } }),
         h('input', { type: 'date', value: r.from, 'aria-label': 'من', onchange: (e) => { r.from = e.target.value; check(); } }),
         h('input', { type: 'date', value: r.to, 'aria-label': 'إلى', onchange: (e) => { r.to = e.target.value; check(); } }),
