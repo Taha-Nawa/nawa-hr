@@ -184,3 +184,27 @@ test('أنواع الصرف: قائمة مشتركة، ونوع جديد يُض�
   const k2 = await call(env, 'PUT', '/api/budgets/kinds', { cookie: u.fin.cookie, body: { kinds: ['خدمات', ' خدمات ', 'سلع'] } });
   assert.deepEqual(k2.body.kinds, ['خدمات', 'سلع']);
 });
+
+test('حدود الشراء: الآلية حسب القيمة، وحدود المشروع المعتمدة تعلو العامة', async () => {
+  const { pickMethod, normalizeProc } = await import('../public/js/budget-lib.js');
+  const gen = { currency: 'ILS', tiers: [{ max: 1000, method: 'direct', quotes: 1 }, { max: 20000, method: 'rfq', quotes: 3 }, { max: null, method: 'tender' }] };
+  assert.equal(pickMethod(1000, 'ILS', gen).method, 'direct');
+  assert.equal(pickMethod(1000.5, 'ILS', gen).method, 'rfq');
+  assert.equal(pickMethod(99999, 'ILS', gen).method, 'tender');
+  assert.equal(pickMethod(300, 'USD', gen, 3.5, 'USD').method, 'rfq', '300$ × 3.5 = 1050₪');
+  assert.match(pickMethod(10, 'EUR', gen).error, /سعر صرف/);
+  assert.match(pickMethod(10, 'ILS', { tiers: [] }).error, /لم تُحدَّد/);
+  assert.equal(normalizeProc({ tiers: [{ max: 'x', method: 'bad' }] }).tiers[0].method, 'direct');
+
+  const { env, u, db } = await world();
+  await db.prepare("UPDATE settings SET value = ? WHERE key = 'po_config'").bind(JSON.stringify({ centers: [], projects: [], signers: { financeId: 4 }, procurement: gen })).run();
+  await call(env, 'PUT', '/api/projects/10/accountant', { cookie: u.hr.cookie, body: { accountantId: 3 } });
+  let l = await call(env, 'GET', '/api/budgets/lines?project=GIZ', { cookie: u.emp.cookie });
+  assert.equal(l.body.procurement.source, 'general');
+  const own = { ...GOOD, meta: { ...GOOD.meta, procurement: { mode: 'custom', currency: 'USD', tiers: [{ max: 500, method: 'direct', quotes: 1 }, { max: null, method: 'tender' }] } } };
+  await call(env, 'PUT', '/api/budgets/10', { cookie: u.acc.cookie, body: { budget: own, version: 0 } });
+  await call(env, 'POST', '/api/budgets/10/submit', { cookie: u.acc.cookie });
+  await call(env, 'POST', '/api/budgets/10/approve', { cookie: u.fin.cookie });
+  l = await call(env, 'GET', '/api/budgets/lines?project=GIZ', { cookie: u.emp.cookie });
+  assert.equal(l.body.procurement.source, 'project'); assert.equal(l.body.procurement.currency, 'USD');
+});

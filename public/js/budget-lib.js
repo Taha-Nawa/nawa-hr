@@ -56,6 +56,8 @@ export function normalizeBudget(input) {
     else if (k === 'currency') meta[k] = CURRENCIES.includes(txt(mi[k], 3).toUpperCase()) ? txt(mi[k], 3).toUpperCase() : '';
     else meta[k] = txt(mi[k], k === 'notes' ? 1000 : 200);
   }
+  const pr = normalizeProc(mi.procurement);
+  meta.procurement = { ...pr, mode: mi.procurement?.mode === 'custom' ? 'custom' : 'default' };
   const secIn = Array.isArray(input.sections) ? input.sections : [];
   const linesIn = Array.isArray(input.lines) ? input.lines : [];
   if (secIn.length > MAX_SECTIONS) return { error: `عدد الأقسام أكبر من ${MAX_SECTIONS}` };
@@ -164,4 +166,38 @@ export function lineMissing(l, sectionCodes) {
   if (l.qty == null || l.qty === '') m.push('qty');
   if (l.unitCost == null || l.unitCost === '') m.push('unitCost');
   return m;
+}
+
+// ---- حدود الشراء: الآلية حسب قيمة الطلب (عامة في إعدادات طلب الشراء، ويمكن لكل مشروع حدود خاصة حسب شروط ممولّه)
+export const METHODS = { direct: 'أمر مباشر', rfq: 'ممارسة', tender: 'مناقصة' };
+export const quotesText = (n) => (n === 1 ? 'عرض سعر واحد' : n === 2 ? 'عرضا أسعار' : `${n} عروض أسعار`);
+/** { currency, tiers: [{ max, method, quotes, note }] } مرتبة تصاعدياً؛ آخر شريحة بلا حد أعلى (max = null). */
+export function normalizeProc(p) {
+  const src = p && typeof p === 'object' ? p : {};
+  const currency = CURRENCIES.includes(String(src.currency || '').toUpperCase()) ? String(src.currency).toUpperCase() : 'ILS';
+  const tiers = (Array.isArray(src.tiers) ? src.tiers : []).slice(0, 8).map((t) => ({
+    max: numOr(t?.max, null), method: METHODS[t?.method] ? t.method : 'direct',
+    quotes: Math.max(0, Math.min(10, Math.round(numOr(t?.quotes, 0) || 0))), note: txt(t?.note, 200),
+  }));
+  const capped = tiers.filter((t) => t.max != null && t.max > 0).sort((a, b) => a.max - b.max);
+  const open = tiers.find((t) => t.max == null || !(t.max > 0));
+  const out = { currency, tiers: [...capped, ...(open ? [{ ...open, max: null }] : [])] };
+  if (src.mode === 'custom' || src.mode === 'default') out.mode = src.mode;
+  return out;
+}
+/**
+ * الآلية لقيمة طلب: total بعملة الطلب cur، والحدود بعملتها. عند اختلاف العملتين يُحوَّل بسعر صرف الموازنة إلى الشيكل (fx)
+ * إن كانت إحداهما الشيكل والأخرى عملة الموازنة؛ وإلا تعذّرت المقارنة.
+ */
+export function pickMethod(total, cur, proc, fx = null, budgetCur = null) {
+  const p = normalizeProc(proc);
+  if (!p.tiers.length) return { error: 'لم تُحدَّد حدود الشراء بعد' };
+  let amount = Number(total) || 0;
+  if (cur !== p.currency) {
+    if (fx && budgetCur && cur === 'ILS' && p.currency === budgetCur) amount /= fx;
+    else if (fx && budgetCur && cur === budgetCur && p.currency === 'ILS') amount *= fx;
+    else return { error: `حدود الشراء بعملة ${p.currency} والطلب بعملة ${cur}، ولا يوجد سعر صرف معتمد للتحويل` };
+  }
+  const t = p.tiers.find((x) => x.max == null || amount <= x.max) || p.tiers[p.tiers.length - 1];
+  return { method: t.method, label: METHODS[t.method], quotes: t.quotes, note: t.note, amount: round2(amount), currency: p.currency, max: t.max };
 }

@@ -218,7 +218,14 @@ export function registerBudgetRoutes(add, kit) {
     const r = await db.prepare(`SELECT b.approved, e.name AS accountant, e.name_en AS accountantEn FROM projects p
       LEFT JOIN project_budgets b ON b.project_id = p.id LEFT JOIN employees e ON e.id = p.accountant_id WHERE p.id = ?`).bind(p.id).first();
     const ap = r?.approved ? parse(r.approved) : null;
-    return json({ ok: true, project: { id: p.id, name: p.name }, approved: !!ap, lines: ap ? poLines(ap) : [], accountant: r?.accountant ? { name: r.accountant, nameEn: r.accountantEn || '' } : null });
+    // حدود الشراء الفعّالة: الخاصة بالمشروع من موازنته المعتمدة، وإلا العامة من إعدادات طلب الشراء
+    const own = ap?.meta?.procurement?.mode === 'custom' && ap.meta.procurement.tiers?.length;
+    const cfg = await loadConfig(db);
+    const procurement = own ? ap.meta.procurement : cfg.procurement;
+    return json({
+      ok: true, project: { id: p.id, name: p.name }, approved: !!ap, lines: ap ? poLines(ap) : [], accountant: r?.accountant ? { name: r.accountant, nameEn: r.accountantEn || '' } : null,
+      procurement: { ...procurement, source: own ? 'project' : 'general' }, fx: ap?.meta?.fx ?? null, budgetCurrency: ap?.meta?.currency || null,
+    });
   });
 
   const load = (db, id) => db.prepare(`SELECT p.id, p.name, p.name_ar, p.donor, p.start_date, p.end_date, p.accountant_id, e.name AS accountant, e.email AS accountantEmail,

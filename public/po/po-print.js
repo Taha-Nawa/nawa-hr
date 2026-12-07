@@ -70,7 +70,17 @@
         td.style.textAlign = c.al; el.style.textAlign = c.al;
       });
     });
+    markMethod((d.meta || {}).method);
     try { if (typeof growAll === 'function') growAll(); } catch (e) { /* النموذج */ } // eslint-disable-line no-undef
+  }
+  // آلية الشراء المحددة من حدود الشراء: علامة ✓ داخل قوسَي الخيار في خانة «آلية الشراء» بالنموذج
+  var METHOD_OPT = { direct: 's_m1', tender: 's_m2', rfq: 's_m3' };
+  function markMethod(method) {
+    Object.keys(METHOD_OPT).forEach(function (k) {
+      var el = document.querySelector('.opt[data-i="' + METHOD_OPT[k] + '"]'); if (!el) return;
+      var base = el.textContent.replace(/\(\s*✓\s*\)/, '(  )');
+      el.textContent = k === method ? base.replace(/\(\s*\)/, '( ✓ )') : base;
+    });
   }
   function reportPages() {
     var sh = document.getElementById('sheet'); if (!sh) return;

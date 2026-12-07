@@ -11,6 +11,7 @@ import { can, managedIds } from './authz.js';
 import { tzOf } from './close.js';
 import { mailerFor, logMailFailure } from './mail.js';
 import { findProject } from './project-registry.js';
+import { normalizeProc } from '../../public/js/budget-lib.js';
 
 const KEY = 'po_config';
 const MAX_DATA = 60 * 1024;
@@ -60,7 +61,8 @@ export function validateConfig(input) {
     const id = idOf(c.id);
     return [k, { mode: mode === 'person' && !id ? 'auto' : mode, id: mode === 'person' ? id : null }];
   }));
-  return { config: { centers, projects, signers, chain } };
+  const procurement = normalizeProc(input.procurement);
+  return { config: { centers, projects, signers, chain, procurement } };
 }
 
 /** الموظفون المعنيون بالطلب من الهيكلية: محاسبو المشاريع، والشؤون الإدارية والمالية، والمديرة التنفيذية — بأسمائهم ومسمياتهم الحالية. */

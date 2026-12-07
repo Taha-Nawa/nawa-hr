@@ -4,6 +4,8 @@
 import { h, clear, toast, confirmBox, icon, dialog } from './dom.js';
 import { get, post, put, del, api } from './api.js';
 import { frame } from './portal.js';
+import { procEditor } from './proc-ui.js';
+import { pickMethod, quotesText } from './budget-lib.js';
 import { COLS, normFmt, effFmt, textDir, groupsOf, fixSpans, removeItem, shareNote, unshare, balanceNotes, isLong, DEF as FMT_DEF, COMPACT as FMT_COMPACT } from './po-format.js';
 
 const STATUS = { draft: 'مسودة', submitted: 'بانتظار الاعتماد', approved: 'معتمد', rejected: 'مرفوض' };
@@ -244,9 +246,9 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     try {
       const x = await get(`/api/budgets/lines?project=${encodeURIComponent(name)}`);
       if ((st.meta.project || '').trim() !== name) return;
-      reg = { name, lines: x.lines || [], accountant: x.accountant };
+      reg = { name, lines: x.lines || [], accountant: x.accountant, procurement: x.procurement, fx: x.fx, budgetCurrency: x.budgetCurrency };
     } catch { /* القوائم الاحتياطية */ }
-    paintBudgetList();
+    paintBudgetList(); updTotal();
     const k = `sig:${S.accountant}`;
     if (canEdit && reg.accountant?.name && (!st.sig[S.accountant] || isAuto(k)) && st.sig[S.accountant] !== reg.accountant.name) {
       st.sig[S.accountant] = reg.accountant.name; if (!st.auto.includes(k)) st.auto.push(k); draw(); changed();
@@ -267,7 +269,20 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
 
   const body = h('div', { class: 'po-form' });
   const totalEl = h('b', { class: 'num' });
-  function updTotal() { totalEl.textContent = `${money(st.items.reduce((s, it) => s + num(it.q) * num(it.p), 0))} ${CUR_SYM[st.meta.currency] || ''}`; }
+  // آلية الشراء حسب حدود المشروع (من موازنته المعتمدة) أو الحدود العامة، وتُعلَّم في النموذج المطبوع
+  const methodEl = h('div', { class: 'po-method', 'aria-live': 'polite' });
+  function updTotal() {
+    const total = st.items.reduce((s, it) => s + num(it.q) * num(it.p), 0);
+    totalEl.textContent = `${money(total)} ${CUR_SYM[st.meta.currency] || ''}`;
+    const proc = reg.procurement || { ...(cfg.procurement || {}), source: 'general' };
+    const m = total > 0 ? pickMethod(total, st.meta.currency || 'ILS', proc, reg.fx, reg.budgetCurrency) : null;
+    const src = proc.source === 'project' ? 'حسب حدود الشراء الخاصة بالمشروع' : 'حسب حدود الشراء العامة';
+    clear(methodEl).append(!m ? h('span', { class: 'muted small' }, 'تظهر آلية الشراء بعد إدخال الأصناف وأسعارها.')
+      : m.error ? h('span', { class: 'muted small' }, `آلية الشراء: ${m.error}.`)
+        : h('span', null, h('b', null, 'آلية الشراء: '), h('span', { class: `po-mth ${m.method}` }, m.label), m.quotes ? ` — ${quotesText(m.quotes)} على الأقل` : '', m.note ? ` — ${m.note}` : '', h('small', { class: 'muted' }, ` (${src})`)));
+    const key = m && !m.error ? m.method : '';
+    if ((st.meta.method || '') !== key) { st.meta.method = key; pushPreview(); }
+  }
 
   // ---- تنسيق نص الجدول: على العمود كاملاً أو على خانة بعينها، ويُحفظ مع الطلب
   let selCell = null; // { i, k } آخر خانة نُقر عليها
@@ -448,6 +463,7 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
       h('thead', null, h('tr', null, ['#', 'الصنف / الخدمة', 'الوحدة', 'الكمية', 'سعر الوحدة', 'الإجمالي', 'ملاحظات', ''].map((t) => h('th', null, t)))), tb,
       h('tfoot', null, h('tr', null, h('td', { colspan: 5 }, canEdit ? h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { st.items.push({ a: '', u: '', q: '', p: '', n: '', s: 1 }); draw(); changed(); body.querySelector('.po-items tbody tr:last-child textarea')?.focus(); } }, icon('plus'), 'إضافة صنف') : null),
         h('td', { colspan: 3, class: 'po-total' }, 'المجموع: ', totalEl))))),
+      methodEl,
       longOnes.length ? h('p', { class: 'po-hint' }, `الوصف طويل في الصنف ${longOnes.join('، ')}: يُفضَّل اسم مختصر للصنف، والمواصفات التفصيلية في رابط مرفق (عرض سعر أو مواصفات) — الطلب يبقى صالحاً كما هو.`) : null);
     requestAnimationFrame(() => refreshBar());
     return wrap;
@@ -671,6 +687,9 @@ export async function renderPoSettings(root, me, { onSignOut }) {
           field('مدير/ة الشؤون الإدارية والمالية', personSelect(cfg.signers.financeId, (v) => { cfg.signers.financeId = v; })),
           field('المديرة التنفيذية', personSelect(cfg.signers.edId, (v) => { cfg.signers.edId = v; })))),
       chainSection(),
+      h('section', { class: 'pt-panel cat-proj' }, h('h2', null, 'حدود الشراء العامة'),
+        h('p', { class: 'muted small' }, 'تحدد آلية الشراء حسب إجمالي الطلب: أمر مباشر، أو ممارسة بعدد من عروض الأسعار، أو مناقصة. تسري على كل المشاريع، إلا مشروعاً حدّد له محاسبه حدوداً خاصة في موازنته حسب شروط ممولّه. تظهر الآلية في الطلب وتُعلَّم في النموذج المطبوع تلقائياً.'),
+        procEditor((cfg.procurement ||= { currency: 'ILS', tiers: [] }), () => {})),
       h('section', { class: 'pt-panel cat-proj' }, h('h2', null, 'المشاريع وبنود الصرف ومحاسبوها'),
         h('p', null, 'انتقلت إلى «موازنات المشاريع»: الموارد البشرية أو المسؤول يُسند محاسب كل مشروع من دائرة الشؤون المالية والإدارية، والمحاسب يبني الموازنة وبنودها (أو يستوردها من قالب Excel)، ومدير/ة الشؤون الإدارية والمالية يعتمدها؛ وبعدها فقط تظهر بنودها في طلبات الشراء.'),
         cfg.projects.length ? h('p', { class: 'muted small' }, `القوائم القديمة لـ${cfg.projects.length} مشروعاً محفوظة كما هي وتُستخدم احتياطاً فقط لمشروع لم تُعتمد موازنته بعد.`) : null,

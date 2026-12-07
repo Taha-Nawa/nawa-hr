@@ -6,6 +6,7 @@ import { frame } from './portal.js';
 import { links } from './po.js';
 import { KINDS, CURRENCIES, UNITS, META, normalizeBudget, totals, issues, lineTotal, donorShare, diffLines, lineMissing } from './budget-lib.js';
 import { templateFor, readTemplate } from './budget-xlsx.js';
+import { procEditor } from './proc-ui.js';
 
 const ST = { none: ['لم تبدأ', 'no'], draft: ['مسودة', 'wa'], submitted: ['بانتظار الاعتماد', 'in'], approved: ['معتمدة', 'ok'], returned: ['أُرجعت للتعديل', 'er'] };
 const money = (n, d = 2) => (n == null || n === '' ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: d }));
@@ -201,9 +202,18 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
       return h('div', { class: `po-f${k === 'notes' || k === 'nameAr' || k === 'nameEn' ? ' wide' : ''}` }, h('label', null, label, req ? h('span', { class: 'bd-req' }, ' *') : null,
         isAuto ? h('span', { class: 'po-chip', title: 'من نظام الشؤون الإدارية — راجعه وعدّله إن لزم' }, 'تلقائي') : null), el);
     });
-    return h('section', { class: 'pt-panel cat-proj' }, h('h2', null, 'بيانات المشروع'),
+    const pr = (b.meta.procurement ||= { mode: 'default', currency: b.meta.currency || 'ILS', tiers: [] });
+    const procBox = h('div');
+    const paintProc = () => clear(procBox).append(pr.mode === 'custom' ? procEditor(pr, () => changed()) : h('p', { class: 'muted small' }, 'يتبع الحدود العامة في إعدادات طلب الشراء.'));
+    const modeSel = h('select', { disabled: ro, 'aria-label': 'حدود الشراء للمشروع' }, [['default', 'الحدود العامة للجمعية'], ['custom', 'حدود خاصة بهذا المشروع (حسب شروط الممول)']].map(([v, t]) => h('option', { value: v, selected: pr.mode === v }, t)));
+    modeSel.addEventListener('change', () => { pr.mode = modeSel.value; if (pr.mode === 'custom' && !pr.tiers.length) pr.currency = b.meta.currency || 'ILS'; paintProc(); changed(); });
+    paintProc();
+    const procSection = h('section', { class: 'pt-panel cat-fin' }, h('h2', null, 'حدود الشراء'),
+      h('p', { class: 'muted small' }, 'آلية الشراء حسب قيمة الطلب. إن كان للممول شروط مشتريات خاصة فاختر «حدود خاصة» وأدخلها؛ تسري على طلبات المشروع بعد اعتماد الموازنة.'),
+      h('div', { class: 'po-f' }, modeSel), procBox);
+    return h('div', null, h('section', { class: 'pt-panel cat-proj' }, h('h2', null, 'بيانات المشروع'),
       (r.auto || []).length ? h('p', { class: 'muted small' }, 'الحقول المعلّمة «تلقائي» مأخوذة من نظام الشؤون الإدارية (سجل المشاريع والعقود وتوزيع الموظفين). راجعها؛ العملة والإجمالي ورقم الاتفاقية من اتفاقية التمويل.') : null,
-      h('div', { class: 'po-grid' }, fields));
+      h('div', { class: 'po-grid' }, fields)), procSection);
   }
 
   // ---- البنود: جدول للعرض والمتابعة، ولوحة جانبية لإدخال بند واحد
