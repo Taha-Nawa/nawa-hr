@@ -47,7 +47,7 @@ const sheetPaths = async (files) => {
 };
 
 /** القالب المعتمد معبّأً ببيانات المشروع وأقسامه وبنوده الحالية → Blob */
-export async function templateFor(budget) {
+export async function templateFor(budget, kinds) {
   const res = await fetch('/po/budget-template.xlsx', { cache: 'no-cache' });
   if (!res.ok) throw new Error('تعذّر تحميل القالب');
   const files = await unzipAll(await res.arrayBuffer());
@@ -76,9 +76,15 @@ export async function templateFor(budget) {
     });
     return x;
   });
+  // أنواع الصرف الحالية (المشتركة) في قائمة القالب، ويمتد النطاق المسمّى «نوع_الصرف» ليشملها
+  const list = (kinds || []).slice(0, 80);
+  if (list.length) {
+    edit('القوائم', (x) => { for (let i = 0; i < 80; i++) x = setCell(x, `A${i + 2}`, i < list.length ? list[i] : null); list.forEach((k, i) => { x = setCell(x, `A${i + 2}`, k); }); return x; });
+  }
   // إعادة حساب الصيغ عند الفتح
   const wb = files.find((x) => x.name === 'xl/workbook.xml');
   let w = dec.decode(wb.data);
+  if (list.length) w = w.replace(/(<definedName name="نوع_الصرف">'القوائم'!\$A\$2:\$A\$)\d+/, `$1${list.length + 1}`);
   if (!/<calcPr/.test(w)) w = w.replace(/<\/definedNames>|<\/sheets>(?![\s\S]*<definedNames)/, (m) => `${m}<calcPr calcId="191029" fullCalcOnLoad="1"/>`);
   wb.data = enc.encode(w);
   return new Blob([zip(files)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

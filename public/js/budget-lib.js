@@ -65,7 +65,7 @@ export function normalizeBudget(input) {
     const share = numOr(l?.share, null);
     return {
       code: txt(l?.code, 20), section: txt(l?.section, 20), name: txt(l?.name), nameEn: txt(l?.nameEn),
-      kind: KINDS.includes(txt(l?.kind)) ? txt(l?.kind) : '', po: yes(l?.po),
+      kind: txt(l?.kind, 60), po: yes(l?.po),
       unit: txt(l?.unit, 40), qty: numOr(l?.qty, null), months: numOr(l?.months, null), unitCost: numOr(l?.unitCost, null),
       share: share == null ? null : Math.min(1, Math.max(0, share > 1 ? share / 100 : share)),
       center: txt(l?.center, 120), closed: l?.closed === true || /^(مغلق|closed)$/i.test(txt(l?.status)), notes: txt(l?.notes, 500),

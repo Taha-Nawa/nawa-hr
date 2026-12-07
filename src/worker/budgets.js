@@ -11,7 +11,7 @@ import { json, clip } from './util.js';
 import { can } from './authz.js';
 import { loadConfig } from './po.js';
 import { findProject } from './project-registry.js';
-import { normalizeBudget, totals, issues, poLines, isFinanceDept } from '../../public/js/budget-lib.js';
+import { normalizeBudget, totals, issues, poLines, isFinanceDept, KINDS } from '../../public/js/budget-lib.js';
 
 const HIST_KEY = 'budgets_history_v1';
 const bare = (t) => String(t || '').replace(/^\s*[\d٠-٩]+(?:[.\-][\d٠-٩]+)*\s*[-–—:]?\s*/, '').replace(/\s+/g, ' ').trim();
@@ -127,6 +127,16 @@ export async function knownMeta(db, p, today = new Date().toISOString().slice(0,
   return out;
 }
 
+// أنواع الصرف: قائمة واحدة مشتركة لكل الموازنات (settings.budget_kinds)، تبدأ بأنواع القالب المعتمد.
+// المحاسب يضيف نوعاً جديداً من لوحة البند فيُحفظ في القائمة مع الموازنة، والمسؤول يرتّبها ويحذف من إعدادات طلب الشراء.
+const KINDS_KEY = 'budget_kinds';
+const cleanKinds = (list) => [...new Set((Array.isArray(list) ? list : []).map((k) => String(k ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 80);
+export async function loadKinds(db) {
+  const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(KINDS_KEY).first();
+  try { const v = cleanKinds(JSON.parse(r?.value || 'null')); return v.length ? v : [...KINDS]; } catch { return [...KINDS]; }
+}
+const saveKinds = (db, list) => db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')").bind(KINDS_KEY, JSON.stringify(cleanKinds(list)));
+
 async function accountants(db) {
   const rows = (await db.prepare("SELECT id, name, name_en AS nameEn, job_title AS title, department FROM employees WHERE status = 'active' ORDER BY name").all()).results;
   return rows.filter((r) => isFinanceDept(r.department)).map(({ department, ...r }) => r);
@@ -134,6 +144,18 @@ async function accountants(db) {
 
 export function registerBudgetRoutes(add, kit) {
   const { bad, forbidden, notFound, readJson, auditStmt } = kit;
+
+  add('GET', '/api/budgets/kinds', async ({ db }) => json({ ok: true, kinds: await loadKinds(db) }));
+  add('PUT', '/api/budgets/kinds', async ({ request, db, user }) => {
+    const a = await access(db, user);
+    if (!a.approver && user.role !== 'admin') return forbidden();
+    const { body, error } = await readJson(request);
+    if (error) return error;
+    const kinds = cleanKinds(body.kinds);
+    if (!kinds.length) return bad('أبقِ نوع صرف واحداً على الأقل');
+    await db.batch([saveKinds(db, kinds), auditStmt(db, user, 'budget.kinds', 'settings', KINDS_KEY, { count: kinds.length })]);
+    return json({ ok: true, kinds });
+  });
 
   add('GET', '/api/budgets/accountants', async ({ db, user }) => {
     const a = await access(db, user);
@@ -227,7 +249,7 @@ export function registerBudgetRoutes(add, kit) {
     return json({
       ok: true,
       project: { id: r.id, name: r.name_ar || r.name, code: r.name, accountantId: r.accountant_id, accountant: r.accountant },
-      budget: draft, auto, approved: r.approved ? parse(r.approved) : null,
+      kinds: await loadKinds(db), budget: draft, auto, approved: r.approved ? parse(r.approved) : null,
       status: r.status || 'none', version: r.version || 0, returnNote: r.return_note || '',
       submittedAt: r.submitted_at, submittedBy: r.submitted_by, approvedAt: r.approved_at, approvedBy: r.approved_by, updatedAt: r.updated_at, updatedBy: r.updated_by,
       canEdit: rt.edit, canApprove: rt.approve,
@@ -246,12 +268,16 @@ export function registerBudgetRoutes(add, kit) {
     if (v.error) return bad(v.error);
     if (r.status && Number(body.version) !== r.version) return bad('عُدّلت الموازنة من جهاز أو شخص آخر. أعد فتحها ثم عدّل.', 409);
     const data = JSON.stringify(v.budget);
+    // أنواع صرف جديدة كتبها المحاسب تُضاف إلى القائمة المشتركة
+    const kinds = await loadKinds(db);
+    const fresh = [...new Set(v.budget.lines.map((l) => l.kind).filter((k) => k && !kinds.includes(k)))];
     // أي تعديل يعيد الموازنة مسودة؛ النسخة المعتمدة السابقة تبقى لطلبات الشراء حتى يُعتمد الجديد
     await db.batch([
       r.status
         ? db.prepare("UPDATE project_budgets SET draft = ?, status = 'draft', version = version + 1, updated_at = datetime('now'), updated_by = ? WHERE project_id = ?").bind(data, user.email, id)
         : db.prepare('INSERT INTO project_budgets (project_id, draft, updated_by) VALUES (?, ?, ?)').bind(id, data, user.email),
       auditStmt(db, user, 'budget.save', 'project', id, { lines: v.budget.lines.length, ...(body.source ? { source: clip(String(body.source), 40) } : {}) }),
+      ...(fresh.length ? [saveKinds(db, [...kinds, ...fresh])] : []),
     ]);
     return json({ ok: true, version: r.status ? r.version + 1 : 1, status: 'draft', budget: v.budget });
   });

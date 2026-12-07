@@ -170,3 +170,17 @@ test('الاسم الإنجليزي المنقول في خانة العربي ي
   const g = await call(env, 'GET', '/api/budgets/10', { cookie: u.acc.cookie });
   assert.deepEqual(g.body.budget.lines.map((l) => [l.name, l.nameEn]), [['', 'External audit'], ['ضيافة', '']]);
 });
+
+test('أنواع الصرف: قائمة مشتركة، ونوع جديد يُضاف عند الحفظ، والمسؤول/المالية يعدّلانها', async () => {
+  const { env, u } = await world();
+  await call(env, 'PUT', '/api/projects/10/accountant', { cookie: u.hr.cookie, body: { accountantId: 3 } });
+  const k0 = await call(env, 'GET', '/api/budgets/kinds', { cookie: u.emp.cookie });
+  assert.ok(k0.body.kinds.includes('خدمات'));
+  const b = { ...GOOD, lines: [{ ...GOOD.lines[0], kind: 'تدقيق ومراجعة' }, GOOD.lines[1]] };
+  assert.equal((await call(env, 'PUT', '/api/budgets/10', { cookie: u.acc.cookie, body: { budget: b, version: 0 } })).status, 200);
+  const k1 = await call(env, 'GET', '/api/budgets/kinds', { cookie: u.emp.cookie });
+  assert.ok(k1.body.kinds.includes('تدقيق ومراجعة'));
+  assert.equal((await call(env, 'PUT', '/api/budgets/kinds', { cookie: u.acc.cookie, body: { kinds: ['أ'] } })).status, 403);
+  const k2 = await call(env, 'PUT', '/api/budgets/kinds', { cookie: u.fin.cookie, body: { kinds: ['خدمات', ' خدمات ', 'سلع'] } });
+  assert.deepEqual(k2.body.kinds, ['خدمات', 'سلع']);
+});

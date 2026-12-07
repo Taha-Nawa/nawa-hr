@@ -555,6 +555,23 @@ export async function renderPoSettings(root, me, { onSignOut }) {
     return s;
   };
   const box = h('div', { class: 'po-form' });
+  // أنواع الصرف المشتركة لكل الموازنات: يضيفها المحاسب من لوحة البند، وتُرتَّب وتُحذف هنا
+  const kindsBox = h('section', { class: 'pt-panel cat-fin' }, h('h2', null, 'أنواع الصرف'), h('p', { class: 'muted' }, 'جارٍ التحميل…'));
+  (async () => {
+    let kinds = [];
+    try { kinds = (await get('/api/budgets/kinds')).kinds; } catch (e) { kindsBox.lastChild.replaceWith(h('p', { class: 'notice notice-err' }, e.message)); return; }
+    const list = h('div', { class: 'po-kinds' });
+    const paint = () => clear(list).append(...kinds.map((k, i) => h('span', { class: 'po-kind' }, k,
+      h('button', { type: 'button', 'aria-label': `حذف ${k}`, onclick: () => { kinds.splice(i, 1); paint(); } }, '×'))));
+    const t = h('input', { placeholder: 'نوع صرف جديد', maxlength: 60, 'aria-label': 'نوع صرف جديد' });
+    const addK = () => { const v = t.value.replace(/\s+/g, ' ').trim(); if (v && !kinds.includes(v)) { kinds.push(v); paint(); } t.value = ''; t.focus(); };
+    t.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addK(); } });
+    paint();
+    kindsBox.lastChild.replaceWith(h('div', null,
+      h('p', { class: 'muted small' }, 'قائمة واحدة لكل الموازنات وقالب Excel. المحاسب يستطيع إضافة نوع جديد من لوحة البند مباشرة فيظهر هنا. حذف نوع لا يغيّر البنود التي استخدمته.'),
+      list, h('div', { class: 'po-linkadd po-kindadd' }, t, h('button', { type: 'button', class: 'pt-btn ghost', onclick: addK }, 'إضافة'),
+        h('button', { type: 'button', class: 'pt-btn', onclick: async () => { try { const x = await put('/api/budgets/kinds', { kinds }); kinds = x.kinds; paint(); toast('حُفظت أنواع الصرف'); } catch (e) { toast(e.message, 'err'); } } }, 'حفظ الأنواع'))));
+  })();
   function draw() {
     clear(box).append(
       h('section', { class: 'pt-panel cat-hr' }, h('h2', null, 'الاعتمادات من الهيكلية'),
@@ -565,7 +582,8 @@ export async function renderPoSettings(root, me, { onSignOut }) {
       h('section', { class: 'pt-panel cat-proj' }, h('h2', null, 'المشاريع وبنود الصرف ومحاسبوها'),
         h('p', null, 'انتقلت إلى «موازنات المشاريع»: الموارد البشرية أو المسؤول يُسند محاسب كل مشروع من دائرة الشؤون المالية والإدارية، والمحاسب يبني الموازنة وبنودها (أو يستوردها من قالب Excel)، ومدير/ة الشؤون الإدارية والمالية يعتمدها؛ وبعدها فقط تظهر بنودها في طلبات الشراء.'),
         cfg.projects.length ? h('p', { class: 'muted small' }, `القوائم القديمة لـ${cfg.projects.length} مشروعاً محفوظة كما هي وتُستخدم احتياطاً فقط لمشروع لم تُعتمد موازنته بعد.`) : null,
-        h('a', { class: 'pt-btn', href: '#/po/budgets' }, 'فتح موازنات المشاريع')));
+        h('a', { class: 'pt-btn', href: '#/po/budgets' }, 'فتح موازنات المشاريع')),
+      kindsBox);
   }
   draw();
   clear(main).append(

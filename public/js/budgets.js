@@ -69,6 +69,7 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
   let version = r.version, status = r.status;
   const canEdit = r.canEdit, ro = !canEdit;
   let tab = 'lines';
+  const kinds = [...(r.kinds || KINDS)];
   // حالة عرض البنود (تبقى بين إعادات الرسم): المرشح، والبند المفتوح في لوحة الإدخال، والمحدد للتعديل الجماعي، والأقسام المطوية
   let filter = 'all', cur = null, rowMaker = null;
   const picked = new Set(), folded = new Set();
@@ -126,7 +127,7 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
   // ---- الإجراءات
   async function download() {
     try {
-      const blob = await templateFor(b);
+      const blob = await templateFor(b, kinds);
       const a = h('a', { href: URL.createObjectURL(blob), download: `موازنة ${r.project.name.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim()}.xlsx` });
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     } catch (e) { toast(e.message, 'err'); }
@@ -286,7 +287,7 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
       bulk.hidden = false;
       const secSel = h('select', { 'aria-label': 'نقل المحدد إلى قسم' }, h('option', { value: '' }, 'نقل إلى قسم…'), b.sections.map((s) => h('option', { value: s.code }, `${s.code} — ${s.name}`)));
       secSel.addEventListener('change', () => { if (!secSel.value) return; picked.forEach((l) => { l.section = secSel.value; }); picked.clear(); changed(true); });
-      const kindSel = h('select', { 'aria-label': 'نوع الصرف للمحدد' }, h('option', { value: '' }, 'نوع الصرف…'), KINDS.map((k) => h('option', { value: k }, k)));
+      const kindSel = h('select', { 'aria-label': 'نوع الصرف للمحدد' }, h('option', { value: '' }, 'نوع الصرف…'), kinds.map((k) => h('option', { value: k }, k)));
       kindSel.addEventListener('change', () => { if (!kindSel.value) return; picked.forEach((l) => { l.kind = kindSel.value; }); picked.clear(); changed(true); });
       bulk.append(h('b', null, `المحدد: ${picked.size}`), secSel, kindSel,
         h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { picked.forEach((l) => { l.po = true; }); picked.clear(); changed(true); } }, 'بطلب شراء: نعم'),
@@ -313,6 +314,37 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
     void shownLines;
     const listPanel = h('section', { class: 'pt-panel cat-hr bd-list' }, h('h2', null, 'بنود الموازنة'), progress, head, bulk, table);
     return h('div', null, sectionsPanel(), h('div', { class: `bd-split${cur ? ' open' : ''}` }, listPanel, cur ? linePanel(cur) : null));
+  }
+
+  // نوع الصرف: من القائمة المشتركة، وآخر خيار يتيح كتابة نوع جديد يُحفظ في القائمة لكل الموازنات
+  function kindField(l, refresh) {
+    const box = h('div', { class: 'bd-kindf' });
+    const pick = () => {
+      const s = h('select', { disabled: ro, 'aria-label': 'نوع الصرف' }, h('option', { value: '' }, '—'),
+        kinds.map((k) => h('option', { value: k, selected: k === l.kind }, k)),
+        l.kind && !kinds.includes(l.kind) ? h('option', { value: l.kind, selected: true }, l.kind) : null,
+        canEdit ? h('option', { value: '__new' }, '+ نوع صرف جديد…') : null);
+      s.addEventListener('change', () => {
+        if (s.value === '__new') { write(); return; }
+        l.kind = s.value; refresh(); changed();
+      });
+      clear(box).append(s);
+    };
+    const write = () => {
+      const t = h('input', { placeholder: 'اسم نوع الصرف الجديد', 'aria-label': 'نوع صرف جديد', maxlength: 60 });
+      const add = () => {
+        const v = t.value.replace(/\s+/g, ' ').trim();
+        if (!v) { t.focus(); return; }
+        if (!kinds.includes(v)) kinds.push(v);
+        l.kind = v; refresh(); changed(); pick();
+        toast(`أُضيف «${v}» إلى أنواع الصرف`);
+      };
+      t.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } if (e.key === 'Escape') pick(); });
+      clear(box).append(h('div', { class: 'bd-kindnew' }, t, h('button', { type: 'button', class: 'pt-btn', onclick: add }, 'إضافة'), h('button', { type: 'button', class: 'po-link', onclick: pick }, 'إلغاء')));
+      t.focus();
+    };
+    pick();
+    return box;
   }
 
   function openLine(l) { cur = l; draw(); requestAnimationFrame(() => { document.querySelector('.bd-panel [data-first]')?.focus(); document.querySelector('.bd-row.cur')?.scrollIntoView({ block: 'nearest' }); }); }
@@ -368,7 +400,7 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
       h('div', { class: 'bd-fgrid' }, fld('code', 'الرمز', codeEl), fld('section', 'القسم', secSel), fld('name', 'الاسم بالعربية', nameEl, true), fld('nameEn', 'Budget line (English)', text('nameEn', { ltr: true }), true)),
       h('h3', null, 'التصنيف'),
       h('div', { class: 'bd-fgrid' },
-        fld('kind', 'نوع الصرف', sel(l.kind, KINDS, (v) => { l.kind = v; refreshRow(); }, 'نوع الصرف')),
+        fld('kind', 'نوع الصرف', kindField(l, refreshRow)),
         fld('po', 'يُطلب بطلب شراء؟', chk(l.po, (v) => { l.po = v; refreshRow(); }, 'يُطلب بطلب شراء')),
         fld('unit', 'الوحدة', text('unit', { list: 'bdUnits' })), fld('center', 'المركز المستفيد', text('center'))),
       h('h3', null, 'الحساب'),
