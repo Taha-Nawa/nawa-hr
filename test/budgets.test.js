@@ -96,3 +96,24 @@ test('الموازنة: الإسناد، المسودة، الإرسال، ال�
   const log = await call(env, 'GET', '/api/budgets/10/log', { cookie: u.fin.cookie });
   assert.ok(log.body.log.some((x) => x.action === 'budget.approve'));
 });
+
+test('الترحيل 0042: بنود القوائم السابقة تصير مسودة موازنة، والمحاسب يُنقل إن كان من المالية', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { db, env, u } = await world();
+  await db.prepare("INSERT INTO projects (id, name) VALUES (11, 'UNDP')").run();
+  await db.prepare("UPDATE settings SET value = ? WHERE key = 'po_config'").bind(JSON.stringify({ centers: [], projects: [
+    { name: 'GIZ', donor: 'ألمانيا', budgets: ['قرطاسية', '', 'مواصلات'], accountantId: 3 },
+    { name: 'undp', budgets: ['ضيافة'], accountantId: 2 },
+    { name: 'غير موجود', budgets: ['س'] },
+  ], signers: { financeId: 4 } })).run();
+  const sql = readFileSync(new URL('../migrations/0042_budgets_from_po_lists.sql', import.meta.url), 'utf8');
+  for (const st of sql.split(/;\s*\n/).map((x) => x.replace(/^\s*--.*$/gm, '').trim()).filter(Boolean)) await db.prepare(st).run();
+  const g = await call(env, 'GET', '/api/budgets/10', { cookie: u.acc.cookie });
+  assert.equal(g.status, 200, 'المحاسب المنقول يرى موازنة مشروعه');
+  assert.equal(g.body.status, 'draft');
+  assert.deepEqual(g.body.budget.lines.map((l) => [l.code, l.name, l.po]), [['1.1', 'قرطاسية', true], ['1.3', 'مواصلات', true]]);
+  assert.equal(g.body.budget.meta.donor, 'ألمانيا');
+  const p11 = await db.prepare('SELECT accountant_id AS a FROM projects WHERE id = 11').first();
+  assert.equal(p11.a, null, 'موظف خارج المالية لا يُنقل محاسباً');
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM project_budgets').first()).n, 2);
+});
