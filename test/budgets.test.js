@@ -135,3 +135,17 @@ test('نقل البنود السابقة من القوائم وطلبات الش
   assert.equal(pre.body.prefill.projectsMine, true);
   assert.deepEqual(pre.body.prefill.projects.map((p) => [p.nameAr, p.accountant]), [['أصوات الصمود', 'موظف ب']]);
 });
+
+test('نقل البنود: مطابقة «الممول / العنوان» بالعنوان وحده، وبنود كل مشروع لا تختلط بغيره', async () => {
+  const { db, env, u } = await world();
+  await db.prepare("INSERT INTO projects (id, name) VALUES (20, 'GIZ / Voices of Survival: Empowering Children'), (21, 'RCDP / Healing Gaza’s Trauma')").run();
+  await db.prepare("UPDATE settings SET value = ? WHERE key = 'po_config'").bind(JSON.stringify({ centers: [], projects: [
+    { name: 'Voices of Survival: Empowering Children', budgets: ['أ', 'ب'] }, { name: "Healing Gaza's Trauma", budgets: ['ج'] }], signers: { financeId: 4 } })).run();
+  await call(env, 'GET', '/api/budgets', { cookie: u.fin.cookie });
+  const a = await call(env, 'GET', '/api/budgets/20', { cookie: u.fin.cookie });
+  const b = await call(env, 'GET', '/api/budgets/21', { cookie: u.fin.cookie });
+  const c = await call(env, 'GET', '/api/budgets/10', { cookie: u.fin.cookie });
+  assert.deepEqual(a.body.budget.lines.map((l) => l.name), ['أ', 'ب']);
+  assert.deepEqual(b.body.budget.lines.map((l) => l.name), ['ج']);
+  assert.equal(c.body.status, 'none'); assert.equal(c.body.budget.lines.length, 0);
+});

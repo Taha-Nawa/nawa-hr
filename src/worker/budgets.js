@@ -13,7 +13,6 @@ import { loadConfig } from './po.js';
 import { findProject } from './project-registry.js';
 import { normalizeBudget, totals, issues, poLines, isFinanceDept } from '../../public/js/budget-lib.js';
 
-const EMPTY = { meta: {}, sections: [], lines: [] };
 const HIST_KEY = 'budgets_history_v1';
 const bare = (t) => String(t || '').replace(/^\s*[\d٠-٩]+(?:[.\-][\d٠-٩]+)*\s*[-–—:]?\s*/, '').replace(/\s+/g, ' ').trim();
 const norm = (t) => bare(t).toLowerCase();
@@ -51,7 +50,7 @@ export async function importHistory(db, actor = 'system') {
     const r = await db.prepare('SELECT p.name, p.name_ar, p.donor, b.status, b.draft FROM projects p LEFT JOIN project_budgets b ON b.project_id = p.id WHERE p.id = ?').bind(pid).first();
     if (!r) continue;
     if (r.status === 'submitted' || r.status === 'approved') { skipped++; continue; }
-    const d = r.status ? parse(r.draft) : { ...EMPTY, meta: { nameAr: r.name_ar || r.name, donor: r.donor || '' } };
+    const d = r.status ? parse(r.draft) : { ...blank(), meta: { nameAr: r.name_ar || r.name, donor: r.donor || '' } };
     d.sections = Array.isArray(d.sections) ? d.sections : []; d.lines = Array.isArray(d.lines) ? d.lines : [];
     const have = new Set(d.lines.map((l) => norm(l.name)));
     const fresh = [...names.values()].filter((x) => !have.has(x.name.toLowerCase()));
@@ -77,7 +76,9 @@ export async function importHistory(db, actor = 'system') {
   await db.batch(stmts);
   return { added, projects, skipped };
 }
-const parse = (s) => { try { const v = JSON.parse(s || '{}'); return { ...EMPTY, ...v }; } catch { return { ...EMPTY }; } };
+// نسخة جديدة في كل مرة: الكائن الفارغ مشترك ولا يجوز أن تُضاف بنود مشروع إلى مصفوفته
+const blank = () => ({ meta: {}, sections: [], lines: [] });
+const parse = (s) => { try { const v = JSON.parse(s || '{}'); return { ...blank(), ...v }; } catch { return blank(); } };
 
 async function access(db, user) {
   const cfg = await loadConfig(db);
@@ -175,7 +176,7 @@ export function registerBudgetRoutes(add, kit) {
     if (!rt.see) return forbidden();
     let draft = parse(r.draft);
     if (!r.status) { // موازنة لم تبدأ: تُعبّأ من سجل المشاريع
-      draft = { ...EMPTY, meta: { nameAr: r.name_ar || r.name, donor: r.donor || '', start: r.start_date || '', end: r.end_date || '', accountantEmail: r.accountantEmail || '' } };
+      draft = { ...blank(), meta: { nameAr: r.name_ar || r.name, donor: r.donor || '', start: r.start_date || '', end: r.end_date || '', accountantEmail: r.accountantEmail || '' } };
     }
     return json({
       ok: true,

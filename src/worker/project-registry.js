@@ -134,7 +134,11 @@ export async function findProject(db, name) {
   const key = projectKey(n);
   if (!key) return null;
   const all = (await db.prepare('SELECT id, name, name_ar, status FROM projects').all()).results;
-  return all.find((p) => projectKey(p.name) === key || (p.name_ar && projectKey(p.name_ar) === key)) || null;
+  // الأسماء في السجل بصيغة «الممول / عنوان المشروع»، والقوائم القديمة وطلبات الشراء تكتب العنوان وحده
+  const title = (x) => { const i = String(x || '').lastIndexOf('/'); return i > 0 ? projectKey(x.slice(i + 1)) : ''; };
+  return all.find((p) => projectKey(p.name) === key || (p.name_ar && projectKey(p.name_ar) === key))
+    || all.find((p) => title(p.name) === key || (title(n) && title(n) === projectKey(p.name)))
+    || null;
 }
 
 export function registerProjectRoutes(add, { bad, forbidden, notFound, readJson, auditStmt, can, today }) {
