@@ -159,6 +159,6 @@ test('بيانات المشروع الفارغة تُعبّأ من نظام ال
   assert.equal(m.nameEn, 'Voices of Survival');
   assert.equal(m.donorEn, 'Gesellschaft für Internationale Zusammenarbeit (GIZ)');
   assert.equal(m.shortName, 'أصوات الصمود');
-  assert.equal(m.start, '2026-02-01'); assert.equal(m.end || '', '', 'نهاية التوزيع ليست نهاية المشروع');
-  assert.ok(g.body.auto.includes('nameEn') && g.body.auto.includes('start'));
+  assert.equal(m.start || '', '', 'تواريخ التوزيع ليست تواريخ المشروع'); assert.equal(m.end || '', '');
+  assert.ok(g.body.auto.includes('nameEn') && g.body.auto.includes('shortName'));
 });
