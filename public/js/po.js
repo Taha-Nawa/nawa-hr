@@ -252,7 +252,7 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     } catch { /* القوائم الاحتياطية */ }
     paintBudgetList(); updTotal();
     const k = `sig:${S.accountant}`;
-    if (canEdit && reg.accountant?.name && (!st.sig[S.accountant] || isAuto(k)) && st.sig[S.accountant] !== reg.accountant.name) {
+    if (canEdit && reg.accountant?.name && (!String(st.sig[S.accountant] || '').trim() || isAuto(k)) && st.sig[S.accountant] !== reg.accountant.name) {
       st.sig[S.accountant] = reg.accountant.name; if (!st.auto.includes(k)) st.auto.push(k); draw(); changed();
     }
   }
@@ -502,8 +502,8 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
             clearTimeout(linesT); linesT = setTimeout(loadBudgetLines, 500);
             const p = projectOf();
             if (p) {
-              if (!st.meta.donor || isAuto('meta:donor')) { st.meta.donor = p.donor; if (!st.auto.includes('meta:donor')) st.auto.push('meta:donor'); }
-              if (p.accountant?.name && (!st.sig[S.accountant] || isAuto(`sig:${S.accountant}`))) { st.sig[S.accountant] = p.accountant.name; if (!st.auto.includes(`sig:${S.accountant}`)) st.auto.push(`sig:${S.accountant}`); }
+              if (!String(st.meta.donor || '').trim() || isAuto('meta:donor')) { st.meta.donor = p.donor; if (!st.auto.includes('meta:donor')) st.auto.push('meta:donor'); }
+              if (p.accountant?.name && (!String(st.sig[S.accountant] || '').trim() || isAuto(`sig:${S.accountant}`))) { st.sig[S.accountant] = p.accountant.name; if (!st.auto.includes(`sig:${S.accountant}`)) st.auto.push(`sig:${S.accountant}`); }
               draw();
             }
           } }),
