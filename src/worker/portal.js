@@ -48,7 +48,7 @@ export const DEFAULT_APPS = [
   app({ id: 'gate', name: 'بوابة تسجيل الحضور', desc: 'صفحة جهاز المدخل في المراكز: مسح بطاقات QR للموظفين والمتطوعين ومزوّدي الخدمة.', category: 'hr', kind: 'external', url: 'https://nawa-hr.nawa-attendance.workers.dev/gate/', roles: STAFF }),
   app({ id: 'accessline', name: 'NAWA Management System', desc: 'نظام متابعة وتقييم وتتبّع مشاريع شبيه بنسيج، نسخة طوّرتها جهة خارجية (أكسس لاين).', category: 'proj', kind: 'external', url: 'https://nawa.accessline.ps/', roles: STAFF }),
   app({ id: 'po', name: 'طلب شراء / خدمة', desc: 'طلبات الشراء بالنموذج المعتمد: تعبئة تلقائية من بياناتك، ومسودات محفوظة يتابعها مسؤولك المباشر، وتفقيط وطباعة A4.', category: 'fin', kind: 'internal', url: '#/po', status: 'dev', roles: ALL }),
-  app({ id: 'naseej', name: 'نسيج', desc: 'نظام نوى للمتابعة والتقييم وتتبّع المشاريع: الجلسات والمستفيدون ولوحة القيادة والاستبيانات.', category: 'proj', kind: 'external', url: 'https://naseej.nawaculture.workers.dev/', roles: STAFF }),
+  app({ id: 'naseej', name: 'نسيج', desc: 'نظام نوى للمتابعة والتقييم وتتبّع المشاريع: الجلسات والمستفيدون ولوحة القيادة والاستبيانات.', category: 'proj', kind: 'internal', url: '#/naseej', roles: [] }),
   app({ id: 'online', name: 'نوى على الإنترنت', desc: 'الموقع الرسمي وكل صفحات نوى على منصات التواصل في مكان واحد.', category: 'media', kind: 'group', url: '#/portal/app/online', roles: ALL, links: [
     { name: 'موقع نوى', url: 'https://nawaculture.org/', desc: 'الموقع الرسمي للجمعية' },
     { name: 'فيسبوك', url: 'https://www.facebook.com/NAWAAssociation', desc: 'الصفحة الرسمية' },
@@ -68,6 +68,7 @@ export function visibleTo(user, app) {
   if (app.deny.includes(email)) return false;
   if (app.allow.includes(email)) return true;
   if (app.id === 'contracts' && user.contracts === 1) return true; // من مُنح «يدير العقود» بالاسم في نظام الشؤون الإدارية
+  if (app.id === 'naseej' && user.naseej) return true; // من له دور في نسيج (شاشة «صلاحيات نسيج») يرى بطاقته أياً كان دوره في البوابة
   return app.roles.includes(user.role);
 }
 
@@ -145,7 +146,9 @@ export async function loadApps(db) {
   try {
     const apps = validateApps(JSON.parse(row.value)).apps ?? DEFAULT_APPS;
     // بطاقة طلب الشراء القديمة (صفحة claude.ai) تُستبدل بالتطبيق الداخلي مع إبقاء من يراها
-    return apps.map((a) => (a.id === 'po' && (a.url.startsWith('https://claude.ai/') || a.url === '/po/') ? { ...a, kind: 'internal', url: '#/po', desc: DEFAULT_APPS.find((d) => d.id === 'po').desc } : a));
+    // ونسيج يُفتح دائماً بتذكرة دخول من البوابة (#/naseej) لا برابطه المباشر
+    return apps.map((a) => (a.id === 'po' && (a.url.startsWith('https://claude.ai/') || a.url === '/po/') ? { ...a, kind: 'internal', url: '#/po', desc: DEFAULT_APPS.find((d) => d.id === 'po').desc }
+      : a.id === 'naseej' ? { ...a, kind: 'internal', url: '#/naseej' } : a));
   } catch {
     return DEFAULT_APPS;
   }
@@ -157,6 +160,8 @@ export function registerPortalRoutes(add, kit) {
   // المستخدم العادي: تطبيقاته فقط، بلا قوائم الاستثناءات (لا يعرف من أُضيف أو استُبعد غيره).
   add('GET', '/api/portal', async ({ db, user }) => {
     const all = await loadApps(db);
+    const naseej = !!(await db.prepare('SELECT 1 AS x FROM naseej_access WHERE email = ?').bind(user.email).first());
+    user = { ...user, naseej };
     const canManage = can(user, 'portal.manage');
     const apps = canManage
       ? all

@@ -9,7 +9,7 @@ import { hasCallback, finishLogin, logout, authConfig, deviceInfo, resumeDevice 
 import { showLogin as renderLogin } from './login-ui.js';
 import './pwa.js';
 import { withPhoto } from './avatar.js';
-import { renderPortal, renderPortalAdmin, renderPortalGroup } from './portal.js';
+import { renderPortal, renderPortalAdmin, renderPortalGroup, renderNaseejGo } from './portal.js';
 import { renderPoList, renderPoEdit, renderPoSettings } from './po.js';
 import { renderBudgetList, renderBudgetEdit } from './budgets.js';
 
@@ -59,6 +59,7 @@ const PAGES = [
   { path: 'devices', group: 'admin', title: 'أجهزة البوابة', icon: 'tablet', roles: ['admin'], load: () => import('./pages/devices.js') },
   { path: 'center-locations', group: 'admin', title: 'المراكز والنقاط', icon: 'gate', roles: ['hr', 'admin'], load: () => import('./pages/center-locations.js') },
   { path: 'permissions', group: 'admin', title: 'مصفوفة الصلاحيات', icon: 'lock', roles: ['hr', 'director', 'admin'], load: () => import('./pages/permissions.js') },
+  { path: 'naseej-access', group: 'admin', title: 'صلاحيات نسيج', icon: 'shield', roles: ['admin'], load: () => import('./pages/naseej-access.js') },
   { path: 'users', group: 'admin', title: 'المستخدمون', icon: 'shield', roles: ['admin'], load: () => import('./pages/users.js') },
   { path: 'backup', group: 'admin', title: 'النسخ الاحتياطي', icon: 'download', roles: ['admin'], load: () => import('./pages/backup.js') },
   { path: 'audit', group: 'admin', title: 'سجل التدقيق', icon: 'audit', roles: ['hr', 'director', 'admin'], load: () => import('./pages/audit.js') },
@@ -272,6 +273,11 @@ async function route() {
     else if (poRoute[1] === 'settings') await renderPoSettings(root, me, opt);
     else await renderPoEdit(root, me, { ...opt, id: poRoute[1] });
     window.scrollTo(0, 0);
+    return;
+  }
+  if (path === 'naseej') { // بطاقة نسيج: تذكرة دخول من البوابة ثم الانتقال إليه
+    mode = 'portal';
+    await renderNaseejGo(root, me, { onSignOut: signOut });
     return;
   }
   const group = path.match(/^portal\/app\/([A-Za-z0-9_-]{1,40})$/);

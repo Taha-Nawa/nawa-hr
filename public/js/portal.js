@@ -170,6 +170,23 @@ export async function renderPortalGroup(root, me, { onSignOut, id }) {
     data.canManage ? h('p', { class: 'muted small' }, 'لإضافة صفحة جديدة إلى هذه البطاقة: «إدارة البوابة» ثم «تعديل» على البطاقة.') : null);
 }
 
+// ---------------------------------------------------------------- فتح «نسيج» بتذكرة دخول (لا دخول ثانٍ)
+export async function renderNaseejGo(root, me, { onSignOut }) {
+  const main = frame(root, me, { title: 'نسيج', canManage: false, onSignOut });
+  document.title = `نسيج — ${TITLE}`;
+  clear(main).append(h('p', { class: 'pt-lead', role: 'status' }, 'جارٍ فتح نسيج…'));
+  try {
+    const { url } = await get('/api/naseej/go');
+    location.assign(url);
+  } catch (e) {
+    clear(main).append(
+      h('div', { class: 'pt-crumb' }, h('a', { href: '#/portal' }, 'البوابة'), ' / ', h('span', null, 'نسيج')),
+      h('div', { class: 'notice notice-warn', role: 'alert' }, e.message || 'تعذّر فتح نسيج'),
+      me.role === 'admin' ? h('p', null, h('a', { class: 'pt-btn', href: '#/naseej-access' }, 'صلاحيات نسيج')) : null,
+      h('p', null, h('a', { class: 'pt-btn', href: '#/portal' }, 'العودة إلى البوابة')));
+  }
+}
+
 // ---------------------------------------------------------------- إدارة البوابة (المسؤول)
 const words = (v) => v.split(/[\s,،;]+/).map((s) => s.trim()).filter(Boolean);
 const linksToText = (ls) => (ls || []).map((l) => [l.name, l.url, l.desc].filter(Boolean).join(' | ')).join('\n');

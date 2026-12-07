@@ -45,6 +45,7 @@ import { registerPortalRoutes } from './portal.js';
 import { registerPoRoutes } from './po.js';
 import { registerProjectRoutes, findProject } from './project-registry.js';
 import { registerBudgetRoutes } from './budgets.js';
+import { registerNaseejRoutes } from './naseej.js';
 import { registerMailPrefRoutes } from './mail-prefs.js';
 import { registerLoginRoutes, resetLoginStatements, DEVICE_COOKIE, clearDeviceCookie } from './login.js';
 
@@ -78,6 +79,7 @@ const isUnique = (e) => /UNIQUE/i.test(String(e?.message || e));
 const isForeignKey = (e) => /FOREIGN KEY/i.test(String(e?.message || e));
 const badRef = () => bad('المركز أو المدير أو الموظف المشار إليه غير موجود');
 
+const CENTER_KINDS = ['center', 'point'];
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9-]{1,19}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -115,6 +117,7 @@ registerPortalRoutes(add, { bad, forbidden, readJson, auditStmt, can });
 registerPoRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
 registerProjectRoutes(add, { bad, forbidden, notFound, readJson, auditStmt, can, today: (env) => localDate(tzOf(env), nowOf(env)) });
 registerBudgetRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
+registerNaseejRoutes(add, { bad, forbidden, readJson, auditStmt, can });
 registerMailPrefRoutes(add, { bad, readJson });
 const { establish } = registerLoginRoutes(add, { bad, readJson, auditStmt });
 
@@ -377,7 +380,7 @@ add('GET', '/api/reports/timesheet', timesheetReport);
 
 // ---------------------------------------------------------------- المراكز
 add('GET', '/api/centers', async ({ db }) => {
-  const r = await db.prepare('SELECT id, name, name_en AS nameEn, active, lat, lng, radius_m AS radiusM FROM centers ORDER BY name').all();
+  const r = await db.prepare('SELECT id, name, name_en AS nameEn, kind, active, lat, lng, radius_m AS radiusM FROM centers ORDER BY name').all();
   return json({ ok: true, centers: r.results });
 });
 
@@ -387,14 +390,16 @@ add('POST', '/api/centers', async ({ request, db, user }) => {
   if (error) return error;
   const name = clip(body.name, 120);
   if (!name || name.length < 2) return bad('اسم المركز مطلوب');
+  const kind = body.kind === undefined ? 'center' : body.kind;
+  if (!CENTER_KINDS.includes(kind)) return bad('النوع: مركز أو نقطة تعليمية');
   let id;
   try {
-    const [r] = await db.batch([db.prepare('INSERT INTO centers (name) VALUES (?)').bind(name), auditStmt(db, user, 'center.create', 'center', name, null)]);
+    const [r] = await db.batch([db.prepare('INSERT INTO centers (name, kind) VALUES (?, ?)').bind(name, kind), auditStmt(db, user, 'center.create', 'center', name, { kind })]);
     id = r.meta.last_row_id;
   } catch (e) {
     return isUnique(e) ? bad('المركز موجود من قبل', 409) : Promise.reject(e);
   }
-  return json({ ok: true, center: { id, name, active: 1 } }, 201);
+  return json({ ok: true, center: { id, name, kind, active: 1 } }, 201);
 });
 
 add('PATCH', '/api/centers/:id', async ({ request, db, user, params }) => {
@@ -403,7 +408,7 @@ add('PATCH', '/api/centers/:id', async ({ request, db, user, params }) => {
   const { body, error } = await readJson(request);
   if (error) return error;
   const keys = Object.keys(body);
-  if (!keys.length || keys.some((k) => !['name', 'nameEn', 'lat', 'lng', 'radiusM', 'active'].includes(k))) return bad('الحقول المسموحة: name و nameEn و lat و lng و radiusM و active');
+  if (!keys.length || keys.some((k) => !['name', 'nameEn', 'kind', 'lat', 'lng', 'radiusM', 'active'].includes(k))) return bad('الحقول المسموحة: name و nameEn و kind و lat و lng و radiusM و active');
   const sets = [];
   const vals = [];
   if ('name' in body) {
@@ -411,6 +416,11 @@ add('PATCH', '/api/centers/:id', async ({ request, db, user, params }) => {
     if (!name || name.length < 2) return bad('اسم المركز مطلوب');
     sets.push('name = ?');
     vals.push(name);
+  }
+  if ('kind' in body) {
+    if (!CENTER_KINDS.includes(body.kind)) return bad('النوع: مركز أو نقطة تعليمية');
+    sets.push('kind = ?');
+    vals.push(body.kind);
   }
   if ('nameEn' in body) {
     sets.push('name_en = ?');
@@ -440,7 +450,7 @@ add('PATCH', '/api/centers/:id', async ({ request, db, user, params }) => {
   } catch (e) {
     return isUnique(e) ? bad('الاسم مستخدم لمركز آخر', 409) : Promise.reject(e);
   }
-  return json({ ok: true, center: await db.prepare('SELECT id, name, name_en AS nameEn, active FROM centers WHERE id = ?').bind(id).first() });
+  return json({ ok: true, center: await db.prepare('SELECT id, name, name_en AS nameEn, kind, active FROM centers WHERE id = ?').bind(id).first() });
 });
 
 // ---------------------------------------------------------------- البطاقات

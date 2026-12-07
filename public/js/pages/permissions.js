@@ -8,7 +8,7 @@ const LABELS = {
   'day.correct': 'تصحيح حضور يوم', 'holiday.write': 'تعديل العطل الرسمية', 'import.run': 'استيراد بيانات', 'recompute.run': 'إعادة حساب الأيام',
   'settings.read': 'قراءة الإعدادات', 'settings.write': 'تعديل الإعدادات', 'device.manage': 'أجهزة البوابة', 'user.manage': 'المستخدمون وأدوارهم',
   'audit.read': 'سجل التدقيق', 'volunteer.manage': 'إدارة المتطوعين', 'volunteer.read': 'عرض المتطوعين', 'provider.manage': 'إدارة مزوّدي الخدمة',
-  'provider.read': 'عرض مزوّدي الخدمة', 'gates.read': 'حالة البوابات', 'backup.export': 'النسخة الاحتياطية', 'links.manage': 'الروابط', 'portal.manage': 'تطبيقات البوابة ومن يراها', 'po.config': 'إعدادات طلب الشراء', 'project.read': 'عرض سجل المشاريع', 'project.manage': 'إضافة المشاريع ودمجها', 'balance.manage': 'أرصدة الإجازات',
+  'provider.read': 'عرض مزوّدي الخدمة', 'gates.read': 'حالة البوابات', 'backup.export': 'النسخة الاحتياطية', 'links.manage': 'الروابط', 'portal.manage': 'تطبيقات البوابة ومن يراها', 'naseej.manage': 'الوصول إلى نسيج وأدواره', 'po.config': 'إعدادات طلب الشراء', 'project.read': 'عرض سجل المشاريع', 'project.manage': 'إضافة المشاريع ودمجها', 'balance.manage': 'أرصدة الإجازات',
   'insights.read': 'تسوية الممولين وسلامة البيانات', 'exception.manage': 'الدوام الاستثنائي', 'emergency.manage': 'إعلان طارئ أثناء الدوام',
   'org.read': 'الهيكلية الإدارية وسلامتها', 'employee.lifecycle': 'نقل موظف أو إنهاء خدمته',
 };

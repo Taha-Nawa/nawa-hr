@@ -27,7 +27,9 @@
     "ENTRA_TENANT_ID": "c5e3d63e-d4e2-4df5-a2ac-958665df3bf4",
     "ENTRA_CLIENT_ID": "33c8d376-53fc-4597-8236-b69d03a4fa15",
     // عنوان إرسال البريد (صندوق مشترك، عام وليس سرّاً). السرّان MAIL_CLIENT_ID وMAIL_CLIENT_SECRET يُضبطان في لوحة Cloudflare كـ Secrets فقط.
-    "MAIL_FROM": "no-reply@nawaculture.org"
+    "MAIL_FROM": "no-reply@nawaculture.org",
+    // رابط «نسيج» (حساب Cloudflare مستقل): منه يُقرأ مفتاحه العام للتحقق من طلب الدليل، وإليه تُرسَل تذكرة الدخول. ليس سرّاً.
+    "NASEEJ_URL": "https://naseej.nawaculture.workers.dev"
   },
   "observability": { "enabled": true }
 }
