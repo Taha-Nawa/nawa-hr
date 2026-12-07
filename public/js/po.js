@@ -107,9 +107,11 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   };
   const ro = new ResizeObserver(fit); ro.observe(frameBox);
   let previewReady = false, previewT = null;
-  const asTemplate = () => {
-    const items = st.items.map((it) => ({ ...it, s: 1 }));
-    while (items.length < (st.lang === 'en' ? 7 : 12)) items.push({ a: '', u: '', q: '', p: '', n: '', s: 1 });
+  // صفوف الورقة بقدر الأصناف المدخلة (لا 12 صفاً ثابتاً)؛ للطباعة والتصدير تُحذف الصفوف الفارغة أيضاً
+  const filled = (it) => it && (it.a || it.u || it.q || it.p || it.n);
+  const asTemplate = (forOutput = false) => {
+    const items = st.items.filter((it) => !forOutput || filled(it)).map((it) => ({ ...it, s: 1 }));
+    if (!items.length) items.push({ a: '', u: '', q: '', p: '', n: '', s: 1 });
     const sig = [...st.sig];
     sig[S.attach] = st.links.map((l) => l.name || l.url).join('، ');
     return { ...st, items, sig };
@@ -118,6 +120,21 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     clearTimeout(previewT);
     previewT = setTimeout(() => { if (previewReady) frameEl.contentWindow.postMessage({ type: 'po-data', data: asTemplate(), lang: st.lang, config: cfg }, location.origin); }, 350);
   };
+  // الطباعة/التصدير: تُرسل الورقة بلا الصفوف الفارغة، ويُطلب الإخراج بعد رسمها، ثم تعود المعاينة كما في المحرّر
+  function output(type) {
+    if (!previewReady) return;
+    clearTimeout(previewT);
+    const once = (e) => {
+      if (e.origin !== location.origin || e.source !== frameEl.contentWindow || e.data?.type !== 'po-rendered') return;
+      window.removeEventListener('message', once);
+      setTimeout(() => {
+        frameEl.contentWindow.postMessage({ type }, location.origin);
+        setTimeout(pushPreview, 1500);
+      }, st.lang === 'en' ? 900 : 300);
+    };
+    window.addEventListener('message', once);
+    frameEl.contentWindow.postMessage({ type: 'po-data', data: asTemplate(true), lang: st.lang, config: cfg }, location.origin);
+  }
   const onMsg = (e) => {
     if (e.origin !== location.origin || e.source !== frameEl.contentWindow) return;
     if (e.data?.type === 'po-ready') { previewReady = true; pushPreview(); }
@@ -265,8 +282,8 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   const actions = h('div', { class: 'po-bar' },
     stateEl,
     canEdit ? h('button', { type: 'button', class: 'pt-btn', onclick: () => { dirty = true; save(); } }, 'حفظ كمسودة') : null,
-    h('button', { type: 'button', class: 'pt-btn gold', onclick: () => frameEl.contentWindow.postMessage({ type: 'po-print' }, location.origin) }, 'طباعة / PDF'),
-    h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => frameEl.contentWindow.postMessage({ type: 'po-word' }, location.origin) }, 'تصدير Word'),
+    h('button', { type: 'button', class: 'pt-btn gold', onclick: () => output('po-print') }, 'طباعة / PDF'),
+    h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => output('po-word') }, 'تصدير Word'),
     !isNew && order?.mine && order.status === 'draft' ? h('button', { type: 'button', class: 'pt-btn ghost danger', onclick: async () => {
       if (!(await confirmBox('حذف هذه المسودة نهائياً؟', 'حذف', true))) return;
       try { await del(`/api/po/${oid}`); toast('حُذفت المسودة'); location.hash = '#/po'; } catch (e) { toast(e.message, 'err'); }

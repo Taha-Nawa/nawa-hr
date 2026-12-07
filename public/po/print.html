@@ -354,7 +354,7 @@ function applyLang(){
   // accountant name into its fill (find the acct label's next fill)
   $$("#langSeg button").forEach(b=>b.classList.toggle("active",b.dataset.lang===LANG));
   updateCur();
-  if(isEmpty())renderRows(LANG==="ar"?12:7);else recalc();
+  if(isEmpty())renderRows(1);else recalc();
   growAll();
 }
 function updateCur(){$("#curField").value=CUR[$("#currency").value].field[LANG];}
@@ -410,7 +410,7 @@ function exportWord(){
   setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 $("#wordBtn").onclick=exportWord;
-renderRows(12);applyLang();growAll();
+renderRows(1);applyLang();growAll();
 </script>
 
 
@@ -722,7 +722,10 @@ renderRows(12);applyLang();growAll();
       var t=tr.querySelectorAll('textarea'), i=tr.querySelectorAll('input.ci');
       var nEl=tr.querySelector('[data-f="notes"]');
       set(t[0],it.a); set(t[1],it.u); set(i[0],it.q); set(i[1],it.p); set(nEl||t[2],it.n); });
-    [].slice.call(rows,items.length).forEach(function(tr){ tr.querySelectorAll('textarea,input.ci').forEach(function(x){ set(x,''); }); });
+    // صفوف الجدول بقدر الأصناف (صف واحد على الأقل): الزائد يُحذف ولا يُترك فارغاً في الورقة
+    [].slice.call(rows,Math.max(1,items.length)).forEach(function(tr){ tr.remove(); });
+    if(!items.length&&rows[0]) rows[0].querySelectorAll('textarea,input.ci').forEach(function(x){ set(x,''); });
+    try{ renumber(); recalc(); growAll(); }catch(e){}
     try{ items.forEach(function(it,ix){ if(it&&it.s>1&&window.__nawaMergeApply) window.__nawaMergeApply(ix,it.s,it.n); }); }catch(e){}
     var sg=document.querySelectorAll('table.sig textarea.sigin');
     (d.sig||[]).forEach(function(v,ix){ if(sg[ix]) set(sg[ix],v); });
