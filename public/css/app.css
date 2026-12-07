@@ -2284,3 +2284,6 @@ a.pl-stat:hover { background: var(--red-soft); }
 @media (prefers-reduced-motion: no-preference) {
   .td-ring .fg, .td-mini-ring .fg { transition: stroke-dasharray .6s var(--ease); }
 }
+.auto-field { background: var(--gold-soft); color: var(--ink-2); }
+.mgr-hint .row-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.mgr-hint .notice { margin-top: 6px; }

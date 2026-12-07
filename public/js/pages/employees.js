@@ -52,23 +52,35 @@ export async function employeeForm({ emp, allocations = null, onSaved }) {
   if (v.photo) showPreview();
   const err = h('div', { class: 'notice notice-err', hidden: true, role: 'alert' });
 
-  // «المدير المباشر بالإنجليزية» نص يدوي يتقدّم على المدير الفعلي في التايم شيت: نُظهر ما سيُطبع، وننبّه إن لم يطابق المدير المختار
-  const mgrHint = h('div', { class: 'mgr-hint' });
-  const syncMgrHint = () => {
+  // «المدير المباشر بالإنجليزية» يُعبَّأ تلقائياً من المدير المباشر المختار (اسمه ومسمّاه بالإنجليزية) ويتبعه إن تغيّر، ولا يُخزَّن.
+  // «كتابة نص مختلف» للحالات الخاصة فقط (يُخزَّن ويتقدّم في التايم شيت)، مع تنبيه إن لم يذكر المدير المختار.
+  const autoOf = () => {
     const m = employees.find((x) => String(x.id) === f.manager.value);
-    const auto = m && m.nameEn ? [m.nameEn, m.jobTitleEn].filter(Boolean).join(' – ') : '';
-    const label = f.managerLabelEn.value.trim();
-    mgrHint.replaceChildren();
-    if (!label) {
-      mgrHint.append(h('small', { class: 'muted' }, m ? (auto ? `فارغ = يُطبع تلقائياً: ${auto}` : `فارغ = يُؤخذ من ملف ${m.name}، لكن ليس له اسم بالإنجليزية بعد`) : 'فارغ = لا مشرف في التايم شيت'));
-      return;
-    }
-    if (m && (!m.nameEn || !label.toLowerCase().includes(m.nameEn.trim().toLowerCase()))) {
-      mgrHint.append(h('div', { class: 'notice notice-warn' },
-        `هذا النص لا يذكر المدير المباشر المختار (${m.name})، وهو ما سيُطبع في التايم شيت بدل المدير الفعلي.`,
-        h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { f.managerLabelEn.value = ''; syncMgrHint(); } }, 'استخدام المدير الحالي')));
-    }
+    return { m, text: m && m.nameEn ? [m.nameEn, m.jobTitleEn].filter(Boolean).join(' – ') : '' };
   };
+  let manual = Boolean(v.managerLabelEn) && v.managerLabelEn.trim() !== autoOf().text;
+  const mgrHint = h('div', { class: 'mgr-hint' });
+  const toggle = h('button', { type: 'button', class: 'btn btn-sm' });
+  toggle.addEventListener('click', () => {
+    manual = !manual;
+    if (manual) { f.managerLabelEn.value = autoOf().text; f.managerLabelEn.focus(); }
+    syncMgrHint();
+  });
+  function syncMgrHint() {
+    const { m, text } = autoOf();
+    f.managerLabelEn.readOnly = !manual;
+    f.managerLabelEn.classList.toggle('auto-field', !manual);
+    if (!manual) f.managerLabelEn.value = text;
+    f.managerLabelEn.placeholder = manual ? 'Manager name – Title' : m ? `لا اسم إنجليزي في ملف ${m.name}` : 'لا مدير مباشر';
+    toggle.textContent = manual ? 'العودة للتلقائي' : 'كتابة نص مختلف';
+    const label = f.managerLabelEn.value.trim();
+    const stale = manual && label && m && (!m.nameEn || !label.toLowerCase().includes(m.nameEn.trim().toLowerCase()));
+    mgrHint.replaceChildren(
+      h('div', { class: 'row-actions' },
+        h('small', { class: 'muted' }, manual ? 'نص يدوي يُطبع في التايم شيت بدل المدير المباشر' : m && !m.nameEn ? 'أضف الاسم بالإنجليزية في ملف المدير ليظهر هنا' : 'تلقائي من المدير المباشر'),
+        toggle),
+      stale ? h('div', { class: 'notice notice-warn' }, `هذا النص لا يذكر المدير المباشر المختار (${m.name})، وهو ما سيُطبع في التايم شيت بدل المدير الفعلي.`) : '');
+  }
   f.manager.addEventListener('change', syncMgrHint);
   f.managerLabelEn.addEventListener('input', syncMgrHint);
   syncMgrHint();
@@ -86,7 +98,7 @@ export async function employeeForm({ emp, allocations = null, onSaved }) {
       name: f.name.value, email: f.email.value || null, centerId: idOrNull(f.center), managerId: idOrNull(f.manager),
       jobTitle: f.jobTitle.value || null, department: f.department.value || null, contractType: f.contractType.value || null,
       ...(derived.count ? {} : { project: f.project.value || null }), startDate: f.startDate.value || null,
-      nameEn: f.nameEn.value || null, jobTitleEn: f.jobTitleEn.value || null, departmentEn: f.departmentEn.value || null, managerLabelEn: f.managerLabelEn.value || null,
+      nameEn: f.nameEn.value || null, jobTitleEn: f.jobTitleEn.value || null, departmentEn: f.departmentEn.value || null, managerLabelEn: manual ? f.managerLabelEn.value.trim() || null : null,
     };
     try {
       if (isNew) await post('/api/employees', { ...common, code: f.code.value, card: f.card.value || undefined });
