@@ -314,6 +314,8 @@ export function registerPoRoutes(add, kit) {
     const job = mailer.send({ to, subject, html, text }).catch((e) => logMailFailure(ctx.db, 'po.notify', poId, e).catch(() => {}));
     return ctx.defer ? ctx.defer(job) : job;
   }
+  // الطلب يُسمّى بعنوانه في البريد (والرقم في التفاصيل)، وبرقمه فقط إن لم يكن له عنوان
+  const nameOf = (row) => (String(row.title || '').trim() ? `«${String(row.title).trim()}»` : row.number || `#${row.id}`);
   const summary = (row) => [['رقم الطلب', row.number || `#${row.id}`], ['العنوان', row.title || '—'], ['المشروع', row.project || '—'], ['مقدّم الطلب', row.employee_name || row.requester_email], ['الإجمالي', `${row.total} ${row.currency}`]];
   const ev = (db, id, kind, step, user, note) => db.prepare('INSERT INTO po_events (po_id, kind, step, actor, actor_name, note) VALUES (?, ?, ?, ?, ?, ?)').bind(id, kind, step, user.email, user.employeeName || user.email, note || null);
 
@@ -346,7 +348,7 @@ export function registerPoRoutes(add, kit) {
     ]);
     const ctx = { env, db, url, defer };
     const fresh = await load(db, row.id);
-    if (first) notify(ctx, first.email, `طلب شراء ${number} بانتظار اعتمادك (${first.label})`, summary(fresh), row.id);
+    if (first) notify(ctx, first.email, `طلب الشراء ${nameOf(fresh)} بانتظار اعتمادك (${first.label})`, summary(fresh), row.id);
     return json({ ok: true, number, status: done ? 'approved' : 'submitted', step: first?.key || null });
   });
 
@@ -390,10 +392,10 @@ export function registerPoRoutes(add, kit) {
     if (!r[0]?.meta?.changes) return bad('تغيّرت حالة الطلب للتو. حدّث الصفحة.', 409);
     const fresh = await load(db, row.id);
     const reqEmail = row.requester_email;
-    if (next) notify(ctx, next.email, `طلب شراء ${row.number} بانتظار اعتمادك (${next.label})`, summary(fresh), row.id);
-    if (status === 'approved') notify(ctx, reqEmail, `اعتُمد طلب الشراء ${row.number}`, summary(fresh), row.id);
-    if (action === 'return') notify(ctx, reqEmail, `أُرجع طلب الشراء ${row.number} للتعديل`, [...summary(fresh), ['من', `${by} (${st.label})`], ['المطلوب', note]], row.id);
-    if (action === 'reject') notify(ctx, reqEmail, `رُفض طلب الشراء ${row.number}`, [...summary(fresh), ['من', `${by} (${st.label})`], ['السبب', note]], row.id);
+    if (next) notify(ctx, next.email, `طلب الشراء ${nameOf(fresh)} بانتظار اعتمادك (${next.label})`, summary(fresh), row.id);
+    if (status === 'approved') notify(ctx, reqEmail, `اعتُمد طلب الشراء ${nameOf(fresh)}`, summary(fresh), row.id);
+    if (action === 'return') notify(ctx, reqEmail, `أُرجع طلب الشراء ${nameOf(fresh)} للتعديل`, [...summary(fresh), ['من', `${by} (${st.label})`], ['المطلوب', note]], row.id);
+    if (action === 'reject') notify(ctx, reqEmail, `رُفض طلب الشراء ${nameOf(fresh)}`, [...summary(fresh), ['من', `${by} (${st.label})`], ['السبب', note]], row.id);
     return json({ ok: true, status, step });
   });
 
