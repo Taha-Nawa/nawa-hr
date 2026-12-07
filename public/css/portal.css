@@ -340,3 +340,4 @@ button.pt-btn.ghost { border: 1.5px solid var(--p-line); }
   .bd-view tr.bd-row td { border: 0; padding: 2px 4px; } .bd-view tr.bd-row td:nth-child(2) { display: none; } .bd-view tr.bd-row td:nth-child(3) { grid-column: 2 / 4; }
   .bd-view tr.bd-row td:nth-child(4) { grid-column: 2; } .bd-view tr.bd-row td:nth-child(5) { grid-column: 2; } .bd-view tr.bd-row td:nth-child(6) { grid-column: 3; grid-row: 2 / 4; align-self: center; }
 }
+.bd-hint { font-weight: 400; color: var(--p-mut); font-size: 0.74rem; line-height: 1.4; }

@@ -326,7 +326,7 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
     const calcBox = h('div', { class: 'bd-calc' });
     const paintCalc = () => {
       const c = calcText(l);
-      clear(calcBox).append(h('div', null, c ? h('span', { dir: 'ltr' }, `${c} = `) : h('span', { class: 'bd-miss' }, 'أدخل الكمية وتكلفة الوحدة'), c ? h('b', null, `${money(lineTotal(l))} ${b.meta.currency || ''}`) : null),
+      clear(calcBox).append(h('div', null, c ? h('span', { dir: 'ltr' }, `${c} = `) : h('span', { class: 'bd-miss' }, `أدخل ${[l.qty == null ? 'الكمية' : null, l.unitCost == null ? 'تكلفة الوحدة' : null].filter(Boolean).join(' و')}`), c ? h('b', null, `${money(lineTotal(l))} ${b.meta.currency || ''}`) : null),
         h('div', { class: 'muted small' }, `حصة الممول ${l.share == null ? 100 : Math.round(l.share * 10000) / 100}% = ${money(donorShare(l))} · أخرى ${money(lineTotal(l) - donorShare(l))}`));
     };
     const note = h('p');
@@ -337,7 +337,14 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
       note.textContent = m.length ? `ناقص: ${m.map((k) => FIELD_LBL[k]).join('، ')}` : 'البند مكتمل ✓';
     };
     const refreshRow = () => { paintCalc(); paintTotals(); paintMiss(); const old = document.querySelector('.bd-row.cur'); if (old && rowMaker) old.replaceWith(rowMaker(l)); };
-    const fld = (key, label, el, wide) => h('label', { class: `bd-fld${wide ? ' wide' : ''}${miss.has(key) ? ' miss' : ''}`, 'data-key': key }, h('span', null, label, ['code', 'section', 'name', 'nameEn', 'kind', 'qty', 'unitCost'].includes(key) ? h('i', { class: 'bd-req' }, ' *') : null), el);
+    const HINT = {
+      code: 'رقم البند كما في موازنة الممول، مثل 2.1', section: 'القسم الرئيسي الذي يتبع له البند',
+      name: 'كما سيظهر لمقدّم طلب الشراء، مثل: تدقيق مالي داخلي وخارجي', nameEn: 'حرفياً كما في موازنة الممول',
+      kind: 'طبيعة الصرف: سلع، خدمات، رواتب…', po: 'ألغِه للرواتب وما لا يُشترى بطلب شراء', unit: 'قطعة، شهر، جلسة… أو «مقطوع» لمبلغ واحد',
+      center: 'إن كان البند لمركز بعينه', qty: 'عدد الوحدات', months: 'عدد الأشهر أو المرات؛ اتركه 1 إن لم ينطبق', unitCost: 'سعر الوحدة الواحدة بعملة الموازنة',
+      share: 'اتركه 100% إن كان الممول يغطي البند كاملاً', closed: 'لبند انتهى: يبقى للسجل ولا يُطلب عليه',
+    };
+    const fld = (key, label, el, wide) => h('label', { class: `bd-fld${wide ? ' wide' : ''}${miss.has(key) ? ' miss' : ''}`, 'data-key': key }, h('span', null, label, ['code', 'section', 'name', 'nameEn', 'kind', 'qty', 'unitCost'].includes(key) ? h('i', { class: 'bd-req' }, ' *') : null), el, HINT[key] ? h('small', { class: 'bd-hint' }, HINT[key]) : null);
     const text = (key, opts = {}) => inp(l[key], (v) => { l[key] = v; }, { ...opts, label: opts.label, after: refreshRow });
     const num = (key, opts = {}) => inp(l[key], (v) => { l[key] = v; }, { num: true, ...opts, after: refreshRow });
     const nameEl = text('name', { label: 'الاسم بالعربية' }); nameEl.dataset.first = '1';

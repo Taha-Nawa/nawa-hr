@@ -162,3 +162,11 @@ test('بيانات المشروع الفارغة تُعبّأ من نظام ال
   assert.equal(m.start || '', '', 'تواريخ التوزيع ليست تواريخ المشروع'); assert.equal(m.end || '', '');
   assert.ok(g.body.auto.includes('nameEn') && g.body.auto.includes('shortName'));
 });
+
+test('الاسم الإنجليزي المنقول في خانة العربي يُنقل إلى خانته', async () => {
+  const { db, env, u } = await world();
+  await db.prepare("UPDATE projects SET accountant_id = 3 WHERE id = 10").run();
+  await db.prepare("INSERT INTO project_budgets (project_id, draft) VALUES (10, ?)").bind(JSON.stringify({ meta: {}, sections: [{ code: '1', name: 'س' }], lines: [{ code: '1.1', section: '1', name: 'External audit', nameEn: '' }, { code: '1.2', section: '1', name: 'ضيافة', nameEn: '' }] })).run();
+  const g = await call(env, 'GET', '/api/budgets/10', { cookie: u.acc.cookie });
+  assert.deepEqual(g.body.budget.lines.map((l) => [l.name, l.nameEn]), [['', 'External audit'], ['ضيافة', '']]);
+});

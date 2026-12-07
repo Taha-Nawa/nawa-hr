@@ -16,6 +16,7 @@ import { normalizeBudget, totals, issues, poLines, isFinanceDept } from '../../p
 const HIST_KEY = 'budgets_history_v1';
 const bare = (t) => String(t || '').replace(/^\s*[\d٠-٩]+(?:[.\-][\d٠-٩]+)*\s*[-–—:]?\s*/, '').replace(/\s+/g, ' ').trim();
 const norm = (t) => bare(t).toLowerCase();
+const isLatin = (t) => /[A-Za-z]/.test(t || '') && !/[\u0600-\u06FF]/.test(t || '');
 
 /**
  * بنود الصرف السابقة لكل مشروع كبنود منفصلة في مسودة موازنته: من قوائم إعدادات طلب الشراء القديمة، ومن «بند الصرف»
@@ -52,7 +53,7 @@ export async function importHistory(db, actor = 'system') {
     if (r.status === 'submitted' || r.status === 'approved') { skipped++; continue; }
     const d = r.status ? parse(r.draft) : { ...blank(), meta: { nameAr: r.name_ar || r.name, donor: r.donor || '' } };
     d.sections = Array.isArray(d.sections) ? d.sections : []; d.lines = Array.isArray(d.lines) ? d.lines : [];
-    const have = new Set(d.lines.map((l) => norm(l.name)));
+    const have = new Set(d.lines.flatMap((l) => [norm(l.name), norm(l.nameEn)]).filter(Boolean));
     const fresh = [...names.values()].filter((x) => !have.has(x.name.toLowerCase()));
     if (!fresh.length) continue;
     let sec = d.sections.find((x) => /للمراجعة/.test(x.name || ''));
@@ -63,7 +64,8 @@ export async function importHistory(db, actor = 'system') {
     }
     let n = Math.max(0, ...d.lines.filter((l) => l.section === sec.code).map((l) => parseInt(String(l.code).split('.').pop(), 10)).filter(Number.isFinite));
     for (const x of fresh) {
-      d.lines.push({ code: `${sec.code}.${++n}`, section: sec.code, name: x.name, nameEn: '', kind: '', po: true, unit: '', qty: null, months: null, unitCost: null, share: null, center: '', closed: false, notes: `منقول من ${x.source}` });
+      const en = isLatin(x.name);
+      d.lines.push({ code: `${sec.code}.${++n}`, section: sec.code, name: en ? '' : x.name, nameEn: en ? x.name : '', kind: '', po: true, unit: '', qty: null, months: null, unitCost: null, share: null, center: '', closed: false, notes: `منقول من ${x.source}` });
     }
     added += fresh.length; projects++;
     const data = JSON.stringify(d);
@@ -217,6 +219,10 @@ export function registerBudgetRoutes(add, kit) {
       const known = { ...(await knownMeta(db, r)), ...(r.accountantEmail ? { accountantEmail: r.accountantEmail } : {}), ...(r.donor ? { donor: r.donor } : {}), nameAr: r.name_ar || r.name };
       draft.meta = draft.meta || {};
       for (const [k, v] of Object.entries(known)) if (v && (draft.meta[k] == null || draft.meta[k] === '')) { draft.meta[k] = v; auto.push(k); }
+      // بنود منقولة كُتب اسمها الإنجليزي في خانة الاسم العربي: يُنقل إلى خانته الصحيحة
+      for (const l of draft.lines || []) {
+        if (isLatin(l.name) && (!l.nameEn || l.nameEn === l.name)) { l.nameEn = l.name; l.name = ''; if (!auto.includes('lines')) auto.push('lines'); }
+      }
     }
     return json({
       ok: true,
