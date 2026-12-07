@@ -24,7 +24,7 @@ async function world(chain) {
   const id = (await call(env, 'POST', '/api/po', { cookie: u.emp.cookie, body: { data: DATA, title: 'قرطاسية' } })).body.id;
   return { db, env, u, id };
 }
-const decide = (env, u, id, action, note) => call(env, 'POST', `/api/po/${id}/decide`, { cookie: u.cookie, body: { action, note } });
+const decide = (env, u, id, action, note) => call(env, 'POST', `/api/po/${id}/decide`, { cookie: u.cookie, body: { action, note, budgetOk: true } });
 
 test('السلسلة الكاملة: ترقيم، كل معتمِد في دوره، ثم الاعتماد النهائي', async () => {
   const { env, u, id } = await world();
@@ -88,4 +88,15 @@ test('لا اعتماد تلقائي لطلب تُخطّيت كل خطواته',
   const { env, u, id } = await world({ manager: { mode: 'skip' }, accountant: { mode: 'skip' }, finance: { mode: 'skip' }, ed: { mode: 'skip' } });
   const r = await call(env, 'POST', `/api/po/${id}/submit`, { cookie: u.emp.cookie });
   assert.equal(r.status, 400); assert.match(r.body.error, /سلسلة الاعتماد/);
+});
+
+test('المحاسب يقرّر هل يسمح بند الموازنة: لا اعتماد دون تأكيد، ويُحفظ القرار في السلسلة', async () => {
+  const { env, u, id } = await world({ manager: { mode: 'skip' } });
+  await call(env, 'POST', `/api/po/${id}/submit`, { cookie: u.emp.cookie });
+  const r = await call(env, 'POST', `/api/po/${id}/decide`, { cookie: u.acc.cookie, body: { action: 'approve' } });
+  assert.equal(r.status, 400); assert.match(r.body.error, /يسمح/);
+  assert.equal((await call(env, 'POST', `/api/po/${id}/decide`, { cookie: u.acc.cookie, body: { action: 'approve', budgetOk: true, note: 'ضمن البند 1.1' } })).status, 200);
+  const g = await call(env, 'GET', `/api/po/${id}`, { cookie: u.emp.cookie });
+  const acc = g.body.order.chain.find((x) => x.key === 'accountant');
+  assert.equal(acc.budgetOk, true); assert.equal(acc.note, 'ضمن البند 1.1');
 });

@@ -364,6 +364,11 @@ export function registerPoRoutes(add, kit) {
     const note = (clip(String(body.note || ''), 1000) || '').trim();
     if (!['approve', 'return', 'reject'].includes(action)) return bad('إجراء غير معروف');
     if (action !== 'approve' && !note) return bad(action === 'return' ? 'اكتب ما المطلوب تعديله' : 'اكتب سبب الرفض');
+    // خطوة المحاسب: يقرّر هل يسمح بند الموازنة بالصرف؛ لا يُعتمد الطلب والبند لا يسمح
+    if (st.key === 'accountant') {
+      if (action === 'approve' && body.budgetOk !== true) return bad('أكّد أن بند الموازنة يسمح بالصرف قبل الاعتماد، وإن لم يسمح فأرجع الطلب أو ارفضه');
+      st.budgetOk = action === 'approve' ? true : body.budgetOk === true ? true : false;
+    }
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
     const ctx = { env, db, url, defer };
     const by = user.employeeName || user.email;

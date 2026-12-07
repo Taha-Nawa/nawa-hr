@@ -382,3 +382,6 @@ button.pt-btn.ghost { border: 1.5px solid var(--p-line); }
 @media (max-width: 860px) { .proc-row { grid-template-columns: auto minmax(0, 1fr) auto; } .proc-row > :nth-child(n+4) { grid-column: 1 / -1; } }
 .po-method { margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: var(--p-cream); font-size: 0.92rem; }
 .po-mth { font-weight: 700; border-radius: 999px; padding: 1px 10px; } .po-mth.direct { background: #e6f4e7; color: #1f7a44; } .po-mth.rfq { background: #fff4dc; color: #8a5a00; } .po-mth.tender { background: #fdecec; color: #9b1c1c; }
+.po-allow { display: flex; gap: 8px; align-items: center; padding: 8px 10px; margin-bottom: 8px; border-radius: 10px; background: #fff7e6; font-weight: 700; }
+.po-allow input { width: 18px; height: 18px; accent-color: var(--p-accent); }
+.po-allowtag { font-size: 0.75rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; width: fit-content; } .po-allowtag.ok { background: #e6f4e7; color: #1f7a44; } .po-allowtag.no { background: #fdecec; color: #9b1c1c; }

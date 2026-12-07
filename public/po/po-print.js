@@ -71,7 +71,15 @@
       });
     });
     markMethod((d.meta || {}).method);
+    markAllow((d.meta || {}).budgetAllow);
     try { if (typeof growAll === 'function') growAll(); } catch (e) { /* النموذج */ } // eslint-disable-line no-undef
+  }
+  // قرار المحاسب في خانة «بند الموازنة: يسمح (  ) لا يسمح (  )»
+  function markAllow(v) {
+    var el = document.querySelector('.opt[data-i="s_allow"]'); if (!el) return;
+    var base = el.textContent.replace(/\(\s*✓\s*\)/g, '(  )');
+    var i = 0;
+    el.textContent = base.replace(/\(\s*\)/g, function (m) { i++; return (v === 'yes' && i === 1) || (v === 'no' && i === 2) ? '( ✓ )' : m; });
   }
   // آلية الشراء المحددة من حدود الشراء: علامة ✓ داخل قوسَي الخيار في خانة «آلية الشراء» بالنموذج
   var METHOD_OPT = { direct: 's_m1', tender: 's_m2', rfq: 's_m3' };

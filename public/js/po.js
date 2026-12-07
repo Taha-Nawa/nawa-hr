@@ -148,7 +148,9 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     if (!items.length) items.push({ a: '', u: '', q: '', p: '', n: '', s: 1 });
     const sig = [...st.sig];
     sig[S.attach] = st.links.map((l) => l.name || l.url).join('، ');
-    return { ...st, items, sig };
+    const accStep = (order?.chain || []).find((x) => x.key === 'accountant');
+    const budgetAllow = accStep?.budgetOk === true ? 'yes' : accStep?.budgetOk === false ? 'no' : '';
+    return { ...st, meta: { ...st.meta, budgetAllow }, items, sig };
   };
   const pushPreview = () => {
     clearTimeout(previewT);
@@ -555,10 +557,14 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   function decideDialog(action) {
     const T = { approve: ['اعتماد الطلب', 'اعتماد', 'ملاحظة (اختيارية)'], return: ['إرجاع الطلب لمقدّمه للتعديل', 'إرجاع', 'ما المطلوب تعديله؟ (مطلوب)'], reject: ['رفض الطلب نهائياً', 'رفض', 'سبب الرفض (مطلوب)'] }[action];
     const ta = h('textarea', { rows: 3, placeholder: T[2], class: 'bd-note' });
-    const d = dialog({ title: T[0], content: h('div', null, ta, h('div', { class: 'dlg-actions' },
+    // المحاسب: هل يسمح بند الموازنة؟ يُطبع في خانة «بند الموازنة: يسمح ( ) لا يسمح ( )»
+    const isAcc = order?.step === 'accountant';
+    const allow = h('input', { type: 'checkbox', checked: action === 'approve' });
+    const accBox = isAcc ? h('label', { class: 'po-allow' }, allow, ` بند الموازنة «${st.meta.budget || '—'}» يسمح بالصرف لهذا الطلب`) : null;
+    const d = dialog({ title: T[0], content: h('div', null, accBox, ta, h('div', { class: 'dlg-actions' },
       h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, 'تراجع'),
       h('button', { type: 'button', class: action === 'approve' ? 'btn btn-primary' : 'btn btn-danger', onclick: async () => {
-        try { const x = await post(`/api/po/${oid}/decide`, { action, note: ta.value }); d.close(); toast(x.status === 'approved' ? 'اعتُمد الطلب نهائياً' : action === 'approve' ? 'اعتُمد وانتقل للخطوة التالية' : action === 'return' ? 'أُرجع لمقدّمه' : 'رُفض الطلب'); reopen(); } catch (e) { toast(e.message, 'err'); }
+        try { const x = await post(`/api/po/${oid}/decide`, { action, note: ta.value, ...(isAcc ? { budgetOk: allow.checked } : {}) }); d.close(); toast(x.status === 'approved' ? 'اعتُمد الطلب نهائياً' : action === 'approve' ? 'اعتُمد وانتقل للخطوة التالية' : action === 'return' ? 'أُرجع لمقدّمه' : 'رُفض الطلب'); reopen(); } catch (e) { toast(e.message, 'err'); }
       } }, T[1]))) });
     ta.focus();
   }
@@ -571,6 +577,7 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
       chain.map((x) => {
         const cls = o.status === 'submitted' && x.key === o.step ? 'now' : DOT[x.status] || 'later';
         return h('li', { class: cls }, h('i', null), h('b', null, x.label), h('span', null, x.name || '—'),
+          x.key === 'accountant' && x.budgetOk != null ? h('span', { class: `po-allowtag ${x.budgetOk ? 'ok' : 'no'}` }, x.budgetOk ? 'البند يسمح' : 'البند لا يسمح') : null,
           h('small', null, x.status === 'skipped' ? `تُخطّيت: ${x.note}` : x.at ? `${{ approved: 'اعتمد', returned: 'أرجع', rejected: 'رفض' }[x.status] || ''} ${when(x.at)}` : cls === 'now' ? 'بانتظاره الآن' : ''),
           x.note && x.status !== 'skipped' ? h('q', null, x.note) : null);
       }));
