@@ -458,19 +458,20 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   let showPrev = true;
   try { showPrev = localStorage.getItem(PREV_KEY) !== '0'; } catch { /* المتصفح يمنع التخزين */ }
   const layout = h('div', { class: 'po-layout' });
-  const prevBtn = h('button', { type: 'button', class: 'pt-btn ghost po-prev-btn', 'aria-pressed': 'true' });
+  // زر الإخفاء في رأس المعاينة، وبعد الإخفاء زر عائم ثابت على حافة الشاشة يُعيدها من أي موضع في الصفحة
+  const prevBtn = h('button', { type: 'button', class: 'po-prev-hide', title: 'إخفاء المعاينة لتوسيع مساحة العمل' }, 'إخفاء ✕');
+  const floatBtn = h('button', { type: 'button', class: 'po-prev-float', title: 'إظهار معاينة النموذج' }, 'إظهار المعاينة');
   const setPrev = (v) => {
     showPrev = v;
     layout.classList.toggle('no-prev', !v);
-    prevBtn.textContent = v ? 'إخفاء المعاينة' : 'إظهار المعاينة';
-    prevBtn.setAttribute('aria-pressed', String(v));
+    floatBtn.hidden = v;
     try { localStorage.setItem(PREV_KEY, v ? '1' : '0'); } catch { /* لا بأس */ }
     requestAnimationFrame(fit);
   };
-  prevBtn.addEventListener('click', () => setPrev(!showPrev));
+  prevBtn.addEventListener('click', () => setPrev(false));
+  floatBtn.addEventListener('click', () => setPrev(true));
   const actions = h('div', { class: 'po-bar' },
     stateEl,
-    prevBtn,
     canEdit ? h('button', { type: 'button', class: 'pt-btn', onclick: () => { dirty = true; save(); } }, 'حفظ كمسودة') : null,
     h('button', { type: 'button', class: 'pt-btn gold', onclick: () => output('po-print') }, 'طباعة / PDF'),
     h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => output('po-word') }, 'تصدير Word'),
@@ -480,7 +481,10 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     } }, 'حذف المسودة') : null);
 
   draw();
-  layout.append(body, h('aside', { class: 'po-side-preview' }, h('div', { class: 'po-prev-head' }, 'معاينة النموذج المعتمد'), frameBox));
+  layout.append(body, h('aside', { class: 'po-side-preview' }, h('div', { class: 'po-prev-head' }, h('span', null, 'معاينة النموذج المعتمد'), prevBtn), frameBox));
+  document.querySelectorAll('.po-prev-float').forEach((x) => x.remove());
+  document.body.append(floatBtn); // خارج حاويات الصفحة كي يبقى ثابتاً على حافة الشاشة
+  window.addEventListener('hashchange', () => floatBtn.remove(), { once: true });
   clear(main).append(actions, layout);
   setPrev(showPrev);
 
