@@ -100,7 +100,7 @@ registerDashboardRoutes(add, { bad, forbidden });
 registerAnnouncementRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
 registerUnclosedRoutes(add, { bad, readJson, auditStmt });
 registerExceptionRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
-registerInsightRoutes(add, { bad, forbidden });
+registerInsightRoutes(add, { bad, forbidden, readJson, auditStmt });
 registerReportHeaderRoutes(add, { bad, forbidden, auditStmt });
 registerSheetRoutes(add, { bad });
 registerBackupRoutes(add, { bad, readJson, auditStmt });

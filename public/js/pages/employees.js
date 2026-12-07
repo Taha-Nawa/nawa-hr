@@ -52,6 +52,29 @@ export async function employeeForm({ emp, allocations = null, onSaved }) {
   if (v.photo) showPreview();
   const err = h('div', { class: 'notice notice-err', hidden: true, role: 'alert' });
 
+  // «المدير المباشر بالإنجليزية» نص يدوي يتقدّم على المدير الفعلي في التايم شيت: نُظهر ما سيُطبع، وننبّه إن لم يطابق المدير المختار
+  const mgrHint = h('div', { class: 'mgr-hint' });
+  const syncMgrHint = () => {
+    const m = employees.find((x) => String(x.id) === f.manager.value);
+    const auto = m && m.nameEn ? [m.nameEn, m.jobTitleEn].filter(Boolean).join(' – ') : '';
+    const label = f.managerLabelEn.value.trim();
+    mgrHint.replaceChildren();
+    if (!label) {
+      mgrHint.append(h('small', { class: 'muted' }, m ? (auto ? `فارغ = يُطبع تلقائياً: ${auto}` : `فارغ = يُؤخذ من ملف ${m.name}، لكن ليس له اسم بالإنجليزية بعد`) : 'فارغ = لا مشرف في التايم شيت'));
+      return;
+    }
+    if (m && (!m.nameEn || !label.toLowerCase().includes(m.nameEn.trim().toLowerCase()))) {
+      mgrHint.append(h('div', { class: 'notice notice-warn' },
+        `هذا النص لا يذكر المدير المباشر المختار (${m.name})، وهو ما سيُطبع في التايم شيت بدل المدير الفعلي.`,
+        h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { f.managerLabelEn.value = ''; syncMgrHint(); } }, 'استخدام المدير الحالي')));
+    }
+  };
+  f.manager.addEventListener('change', syncMgrHint);
+  f.managerLabelEn.addEventListener('input', syncMgrHint);
+  syncMgrHint();
+  const mgrLabelField = field('المدير المباشر بالإنجليزية', f.managerLabelEn);
+  mgrLabelField.append(mgrHint);
+
   const form = h('form', { class: 'form-grid', onsubmit: async (e) => {
     e.preventDefault();
     err.hidden = true;
@@ -90,7 +113,7 @@ export async function employeeForm({ emp, allocations = null, onSaved }) {
   field('الاسم بالإنجليزية', f.nameEn),
   field('المسمى بالإنجليزية', f.jobTitleEn),
   field('القسم بالإنجليزية', f.departmentEn),
-  field('المدير المباشر بالإنجليزية', f.managerLabelEn),
+  mgrLabelField,
   isNew ? field('البطاقة (اختياري)', f.card, 'محتوى رمز البطاقة، مثل NW-014-A') : field('تاريخ انتهاء الخدمة', f.endDate),
   isNew ? null : field('الحالة', f.status),
   h('div', { class: 'span-all' }, err),

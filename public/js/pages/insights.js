@@ -1,6 +1,6 @@
 // «المراجعة والتسوية»: تسوية الممولين الشهرية + سلامة البيانات. للموارد البشرية والمدير العام والمسؤول.
-import { h, clear, select, todayLocal, hrs } from '../dom.js';
-import { get } from '../api.js';
+import { h, clear, select, todayLocal, hrs, toast, confirmBox } from '../dom.js';
+import { get, post } from '../api.js';
 
 const LEVEL = { high: ['chip-absent', 'مهم'], mid: ['chip-late', 'متوسط'], low: ['chip-none', 'بسيط'] };
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
@@ -114,7 +114,12 @@ export default async function render({ user }) {
             h('summary', null, h('span', { class: `chip ${LEVEL[c.level][0]}` }, LEVEL[c.level][1]), ' ', h('b', null, c.title), h('span', { class: 'muted' }, `  (${c.items.length})`)),
             h('p', { class: 'muted' }, c.why),
             h('ul', { class: 'plain' }, c.items.slice(0, 50).map((it) => h('li', null, typeof it.id === 'number' && c.key !== 'gate' ? h('a', { href: `#/employees/${it.id}` }, it.name) : it.name, it.detail ? h('span', { class: 'muted' }, `  ${it.detail}`) : null))),
-            c.items.length > 50 ? h('p', { class: 'muted' }, `و${c.items.length - 50} غيرهم…`) : null))));
+            c.items.length > 50 ? h('p', { class: 'muted' }, `و${c.items.length - 50} غيرهم…`) : null,
+            c.fix === 'mgrlabel' ? h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: async (ev) => {
+              if (!(await confirmBox(`مسح النص الإنجليزي القديم لـ ${c.items.length} موظف؟ يصير المشرف في التايم شيت هو المدير المباشر الفعلي (اسمه ومسمّاه بالإنجليزية من ملفه).`, 'تصحيح'))) return;
+              ev.target.disabled = true;
+              try { const r = await post('/api/insights/fix-mgrlabel', {}); toast(`صُحّح ${r.fixed} موظف`); loadIntegrity(); } catch (e) { toast(e.message, 'err'); ev.target.disabled = false; }
+            } }, 'تصحيح الكل: استخدام المدير الفعلي')) : null))));
     } catch (e) {
       clear(intBox).append(h('div', { class: 'notice notice-err' }, e.message));
     }

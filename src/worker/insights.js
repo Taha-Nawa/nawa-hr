@@ -25,7 +25,14 @@ const prevMonth = (ym) => {
   return m === 1 ? `${y - 1}-12` : `${y}-${pad2(m - 1)}`;
 };
 
-export function registerInsightRoutes(add, { bad, forbidden }) {
+// المدير المباشر بالإنجليزية مكتوب يدوياً ولا يذكر اسم المدير الفعلي: يتقدّم على المدير الحقيقي في التايم شيت فيُطبع اسم قديم
+const STALE_MGR_SQL = `SELECT e.id, e.code, e.name, e.manager_label_en AS label, m.name AS mgr, COALESCE(m.name_en, '') AS mgrEn
+  FROM employees e JOIN employees m ON m.id = e.manager_id
+  WHERE e.status = 'active' AND COALESCE(TRIM(e.manager_label_en), '') <> ''
+    AND (COALESCE(TRIM(m.name_en), '') = '' OR INSTR(LOWER(e.manager_label_en), LOWER(TRIM(m.name_en))) = 0)
+  ORDER BY e.code`;
+
+export function registerInsightRoutes(add, { bad, forbidden, readJson, auditStmt }) {
   add('GET', '/api/insights/funders', async ({ db, user, url }) => {
     if (!can(user, 'insights.read')) return forbidden();
     const m = MONTH_RE.exec(url.searchParams.get('month') || '');
@@ -99,13 +106,28 @@ export function registerInsightRoutes(add, { bad, forbidden }) {
     return json({ ok: true, month: `${m[1]}-${m[2]}`, totalHours: Math.round(total * 100) / 100, funders, problems });
   });
 
+  // تصحيح دفعة واحدة: مسح النص الإنجليزي القديم لمن لا يطابق مديره الفعلي، فيُؤخذ تلقائياً من المدير (اسمه ومسمّاه بالإنجليزية)
+  add('POST', '/api/insights/fix-mgrlabel', async ({ request, db, user }) => {
+    if (!can(user, 'employee.update')) return forbidden();
+    const { body, error } = await readJson(request);
+    if (error) return error;
+    const want = Array.isArray(body?.ids) ? new Set(body.ids.filter(Number.isInteger)) : null;
+    const rows = (await db.prepare(STALE_MGR_SQL).all()).results.filter((r) => !want || want.has(r.id));
+    if (!rows.length) return json({ ok: true, fixed: 0 });
+    await db.batch([
+      ...rows.map((r) => db.prepare('UPDATE employees SET manager_label_en = NULL WHERE id = ?').bind(r.id)),
+      auditStmt(db, user, 'employee.mgrlabel.clear', 'employee', null, { ids: rows.map((r) => r.id), labels: rows.map((r) => r.label) }),
+    ]);
+    return json({ ok: true, fixed: rows.length });
+  });
+
   add('GET', '/api/insights/integrity', async ({ env, db, user }) => {
     if (!can(user, 'insights.read')) return forbidden();
     const today = localDate(tzOf(env), nowOf(env));
     const since = addDays(today, -31);
     const q = async (sql, ...p) => (await db.prepare(sql).bind(...p).all()).results;
     const act = "e.status = 'active'";
-    const [noEn, noMgr, noEmail, noBadge, allocs, devices, unclosed] = await Promise.all([
+    const [noEn, noMgr, noEmail, noBadge, allocs, devices, unclosed, staleMgr] = await Promise.all([
       q(`SELECT e.id, e.code, e.name, CASE WHEN COALESCE(e.name_en,'') = '' THEN 'الاسم بالإنجليزية' ELSE 'المسمى بالإنجليزية' END AS detail FROM employees e WHERE ${act} AND (COALESCE(e.name_en,'') = '' OR COALESCE(e.job_title_en,'') = '') ORDER BY e.code`),
       q(`SELECT e.id, e.code, e.name, '' AS detail FROM employees e WHERE ${act} AND e.manager_id IS NULL ORDER BY e.code`),
       q(`SELECT e.id, e.code, e.name, '' AS detail FROM employees e WHERE ${act} AND COALESCE(e.email,'') = '' ORDER BY e.code`),
@@ -123,6 +145,7 @@ export function registerInsightRoutes(add, { bad, forbidden }) {
       q(`SELECT e.id, e.code, e.name, COUNT(*) AS n FROM daily_results r JOIN employees e ON e.id = r.employee_id
          WHERE r.alert = 'انصراف غير مسجّل' AND r.date >= ?1 AND r.date < ?2 AND e.status = 'active'
          GROUP BY e.id HAVING n >= 3 ORDER BY n DESC`, since, today),
+      q(STALE_MGR_SQL),
     ]);
     const emp = (rows, f = (r) => r.detail) => rows.map((r) => ({ id: r.id, name: `${r.code} — ${r.name}`, detail: f(r) }));
     // مغادرات لا تطابق البوابة: إذن أطول مما اعتُمد، أو مسح «خروج» بلا إذن معتمد خلال 10 دقائق من وقته (يقرّر المعتمِد)
@@ -161,6 +184,8 @@ export function registerInsightRoutes(add, { bad, forbidden }) {
     }
     const checks = [
       { key: 'allocation', title: 'توزيع المشاريع اليوم لا يساوي 100%', why: 'يفسد صفوف الممولين في التايم شيت', level: 'high', items: emp(allocs, (r) => `${r.pct}%`) },
+      { key: 'mgrlabel', title: 'المدير المباشر بالإنجليزية لا يطابق المدير الفعلي', why: 'النص المكتوب يدوياً يتقدّم على المدير الحقيقي في التايم شيت، فيُطبع اسم مشرف قديم', level: 'high', fix: can(user, 'employee.update') ? 'mgrlabel' : null,
+        items: staleMgr.map((r) => ({ id: r.id, name: `${r.code} — ${r.name}`, detail: `مكتوب: «${r.label}» · المدير الفعلي: ${r.mgr}${r.mgrEn ? '' : ' (بلا اسم إنجليزي في ملفه)'}` })) },
       { key: 'english', title: 'اسم أو مسمى بالإنجليزية ناقص', why: 'يظهر فارغاً في التايم شيت المرسل للممولين', level: 'high', items: emp(noEn) },
       { key: 'unclosed', title: 'أيام متراكمة بلا تسجيل انصراف (3 فأكثر في 31 يوماً)', why: 'تعني نسيان المسح أو بطاقة تالفة', level: 'mid', items: emp(unclosed, (r) => `${r.n} أيام`) },
       { key: 'manager', title: 'بلا مدير مباشر', why: 'لا يصل طلباته أحد للاعتماد', level: 'mid', items: emp(noMgr) },

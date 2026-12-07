@@ -205,3 +205,22 @@ test('سلامة البيانات: مركز يمسح موظفوه على بوا�
   await db.prepare("INSERT INTO movements (id, employee_id, card, code, name, center, type, date, time, iso, device_id) VALUES ('g1', ?, 'C1', ?, ?, 'مركز آخر', 'حضور', ?, '09:00', ?, 'DEV-01')").bind(emp.id, emp.code, emp.name, day, `${day}T09:00:00+02:00`).run();
   assert.ok(!(await gate()).some((x) => x.id === target.id), 'يختفي الإنذار بعد حركة لموظفيه');
 });
+
+test('سلامة البيانات: «المدير المباشر بالإنجليزية» القديم يُكشف ويُصحَّح دفعة واحدة، والمطابق لا يُمس', async () => {
+  const { db, env, u } = await world();
+  // 2 و3 تحت المديرة 1
+  await db.prepare("UPDATE employees SET name_en = 'Amal Zaki', job_title_en = 'Projects Officer' WHERE id = 1").run();
+  await db.prepare("UPDATE employees SET manager_label_en = 'Yasmine Hilal Abu Samra – Programs Manager' WHERE id = 2").run(); // قديم
+  await db.prepare("UPDATE employees SET manager_label_en = 'Amal Zaki – Projects Officer' WHERE id = 3").run(); // مطابق
+  const chk = async () => (await call(env, 'GET', '/api/insights/integrity', { cookie: u.hr.cookie })).body.checks.find((c) => c.key === 'mgrlabel');
+  const c = await chk();
+  assert.deepEqual(c.items.map((x) => x.id), [2]);
+  assert.match(c.items[0].detail, /Yasmine/);
+  assert.equal(c.fix, 'mgrlabel');
+  assert.equal((await post(env, u.emp, '/api/insights/fix-mgrlabel', {})).status, 403);
+  const r = await post(env, u.hr, '/api/insights/fix-mgrlabel', {});
+  assert.equal(r.body.fixed, 1);
+  assert.equal((await db.prepare('SELECT manager_label_en AS l FROM employees WHERE id = 2').first()).l, null);
+  assert.equal((await db.prepare('SELECT manager_label_en AS l FROM employees WHERE id = 3').first()).l, 'Amal Zaki – Projects Officer');
+  assert.equal((await chk()).items.length, 0);
+});
