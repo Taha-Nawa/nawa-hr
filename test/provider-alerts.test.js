@@ -35,15 +35,16 @@ test('لم يحضر: بريد واحد لكل مستلم بعد مضي المه�
   assert.deepEqual(await alertProviders(env), { noshow: 0, fresh: 0, sent: 0 }, 'ما زال ضمن المهلة');
   env.__NOW = at('09:20');
   const r = await alertProviders(env);
-  assert.deepEqual([r.noshow, r.fresh, r.sent], [1, 1, 3]);
-  assert.deepEqual(sent.map((m) => m.to).sort(), ['adm@nawaculture.org', 'hr@nawaculture.org', 'sup@nawaculture.org']);
+  assert.deepEqual([r.noshow, r.fresh, r.sent], [1, 1, 2]);
+  // المسؤول افتراضياً على «ملخص يومي» فلا يصله الفوري
+  assert.deepEqual(sent.map((m) => m.to).sort(), ['hr@nawaculture.org', 'sup@nawaculture.org']);
   assert.match(sent[0].subject, /لم يحضر بعد: أ\. سلمى/);
   assert.match(sent[0].text, /9:00 ص إلى 1:00 م/);
   assert.match(sent[0].text, /منذ 20 دقيقة/);
   assert.match(sent[0].html, /#\/providers/);
   env.__NOW = at('09:50');
   assert.equal((await alertProviders(env)).fresh, 0, 'مرة واحدة لكل حصة');
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 2);
 });
 
 test('من حضر لا ينبَّه عنه، ومن حضر متأخراً بعد التنبيه لا يُعاد التنبيه', async () => {
@@ -64,8 +65,8 @@ test('بوابة المركز صامتة: لا نجزم بالغياب فلا ن
   assert.deepEqual([r.noshow, r.fresh, r.sent], [1, 0, 0]);
   await ping(5);
   r = await alertProviders(env);
-  assert.equal(r.sent, 3);
-  assert.equal(sent.length, 3);
+  assert.equal(r.sent, 2);
+  assert.equal(sent.length, 2);
 });
 
 test('مزوّد بلا مركز أو مركزه بلا بوابة يُنبَّه عنه دائماً', async () => {
@@ -122,4 +123,25 @@ test('صياغة الرسالة تدعم عدة مزوّدين', () => {
   const m = alertMessage(items, 'https://x.test');
   assert.match(m.subject, /لم يحضر 2 من مزوّدي الخدمة/);
   assert.equal(m.text.split('•').length - 1, 2);
+});
+
+test('تفضيلات البريد: الملخص اليومي مرة واحدة بعد الظهر، والإيقاف يمنع الفوري', async () => {
+  const { env, db, sent, make, ping } = await world();
+  await make();
+  await ping(2);
+  const hr = await login(db, 'hr2@nawaculture.org', 'hr', null);
+  assert.equal((await call(env, 'PUT', '/api/account/mail-prefs', { cookie: hr.cookie, body: { providers: 'off' } })).status, 200);
+  await alertProviders(env);
+  assert.deepEqual(sent.map((m) => m.to).sort(), ['hr@nawaculture.org', 'sup@nawaculture.org'], 'hr2 أوقفه، والمسؤول ملخص');
+  env.__NOW = at('12:10');
+  await ping(0); // آخر نبض الآن تقريباً
+  await db.prepare("UPDATE devices SET last_ping = ? WHERE id = 'DEV-01'").bind('2026-11-02 12:08:00').run();
+  const r = await alertProviders(env);
+  assert.equal(r.digest, 1);
+  const d = sent.find((m) => m.to === 'adm@nawaculture.org');
+  assert.match(d.subject, /^ملخص اليوم/);
+  env.__NOW = at('12:40');
+  assert.equal((await alertProviders(env)).digest ?? 0, 0, 'مرة واحدة في اليوم');
+  const g = await call(env, 'GET', '/api/account/mail-prefs', { cookie: hr.cookie });
+  assert.equal(g.body.prefs.providers, 'off');
 });

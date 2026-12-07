@@ -1,6 +1,6 @@
 // حسابي والأمان: رقم PIN، الأجهزة المتذكَّرة، وإنهاء الجلسات الأخرى.
 import { h, clear, icon, field, dialog, confirmBox, toast, AR_MONTHS } from '../dom.js';
-import { get, post } from '../api.js';
+import { get, post, put } from '../api.js';
 import { fmt12 } from '../time12.js';
 
 const ROLE_LABEL = { employee: 'موظف', manager: 'مدير مباشر', hr: 'موارد بشرية', director: 'مدير عام', admin: 'مسؤول النظام' };
@@ -22,13 +22,15 @@ const pinInput = (label, autocomplete) => {
 export default async function render({ user }) {
   const host = h('div', { class: 'page' });
   let acc;
+  let mail = null;
 
   async function draw() {
     acc = (await get('/api/account')).account;
+    mail = await get('/api/account/mail-prefs').catch(() => null);
     const cur = acc.devices.find((d) => d.current);
     clear(host).append(
       h('header', { class: 'page-head' }, h('div', null, h('h1', null, 'حسابي والأمان'), h('p', { class: 'sub' }, 'طرق دخولك وأجهزتك الموثوقة. لا يظهر هنا أي سرّ، ولا يستطيع أحد (حتى المسؤول) رؤية رقمك.'))),
-      identity(), pinCard(), deviceCard(cur), codeCard());
+      identity(), mailCard(), pinCard(), deviceCard(cur), codeCard());
   }
 
   const identity = () => h('section', { class: 'panel acct' },
@@ -153,6 +155,29 @@ export default async function render({ user }) {
       h('div', { class: 'row-actions' }, h('button', { type: 'button', class: 'btn', onclick: async () => {
         if (await confirmBox('ستُنهى كل الجلسات الأخرى وتُلغى الأجهزة المتذكَّرة الأخرى. هذا الجهاز يبقى كما هو.', 'إنهاء الجلسات الأخرى', true)) act('/api/account/sign-out-others', {}, 'أُنهيت الجلسات الأخرى');
       } }, 'الخروج من كل الأجهزة الأخرى')));
+  }
+
+  // ---- تنبيهات البريد (تظهر فقط لمن تصله تنبيهات تشغيلية)
+  function mailCard() {
+    if (!mail || !(mail.applies?.gates || mail.applies?.providers)) return null;
+    const choice = (name, value, label, hint) => h('label', { class: 'check' },
+      h('input', { type: 'radio', name, value, checked: mail.prefs[name] === value, onchange: async () => {
+        try {
+          mail.prefs = (await put('/api/account/mail-prefs', { [name]: value })).prefs;
+          toast('حُفظ تفضيل التنبيه');
+        } catch (e) { toast(e.message, 'err'); }
+      } }),
+      h('span', null, label, hint ? h('span', { class: 'small muted' }, ` — ${hint}`) : null));
+    return h('section', { class: 'panel acct' },
+      h('div', { class: 'acct-head' }, icon('mail'), h('h2', null, 'تنبيهات البريد')),
+      h('p', null, 'اختر ما يصلك من رسائل التنبيه التلقائية وكم مرة. التنبيهات تبقى ظاهرة داخل البوابة في كل الأحوال.'),
+      mail.applies.providers ? h('fieldset', { class: 'plain-fs' }, h('legend', null, 'عدم حضور مزوّدي الخدمة'),
+        choice('providers', 'instant', 'فوراً', 'رسالة عند كل حالة'),
+        choice('providers', 'digest', 'ملخص يومي', 'رسالة واحدة الساعة 12:00 ظهراً بكل الحالات'),
+        choice('providers', 'off', 'إيقاف')) : null,
+      mail.applies.gates ? h('fieldset', { class: 'plain-fs' }, h('legend', null, 'انقطاع بوابات الحضور'),
+        choice('gates', 'on', 'تشغيل', 'رسالة واحدة لكل انقطاع، لا تتكرر حتى تعود البوابة ثم تنقطع مجدداً'),
+        choice('gates', 'off', 'إيقاف')) : null);
   }
 
   const codeCard = () => h('section', { class: 'panel acct' },

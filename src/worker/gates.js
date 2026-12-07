@@ -6,6 +6,7 @@
  * - خارج الدوام وفي العطل وعند إعلان طارئ فعّال: لا تنبيه.
  * - cron كل نصف ساعة يرسل بريداً للمسؤولين مرة واحدة يومياً لكل بوابة (إن كان البريد مُعدّاً).
  */
+import { prefsLoader } from './mail-prefs.js';
 import { json, localDate, nowOf } from './util.js';
 import { can } from './authz.js';
 import { loadWorkSettings } from './settings.js';
@@ -75,7 +76,10 @@ function alertMessage(problems, origin) {
   return { subject, text, html };
 }
 
-/** يُشغَّل من cron: يرسل تنبيهاً واحداً لكل بوابة مشكلتها جديدة اليوم. يُرجع { problems, notified }. */
+/**
+ * يُشغَّل من cron: تنبيه واحد لكل انقطاع (لا يتكرر يومياً والبوابة ما زالت منقطعة؛ ينبّه من جديد إن عادت ثم انقطعت).
+ * يُرسل للمسؤولين الذين لم يوقفوا «تنبيه البوابات» من حسابهم. يُرجع { problems, notified }.
+ */
 export async function alertGates(env, { origin = 'https://nawa-hr.nawa-attendance.workers.dev', now = nowOf(env) } = {}) {
   const st = await gateStatus(env, now);
   if (!st.problems.length) return { problems: 0, notified: 0 };
@@ -83,11 +87,19 @@ export async function alertGates(env, { origin = 'https://nawa-hr.nawa-attendanc
   if (!mailer) return { problems: st.problems.length, notified: 0, reason: 'no_mail' };
   const db = env.DB;
   const row = await db.prepare("SELECT value FROM settings WHERE key = 'gate_alerts'").first();
+  // sent: لكل بوابة آخر اتصال كانت عليه عند التنبيه — الانقطاع نفسه لا يُنبَّه عنه مرتين
   let sent = {};
-  try { const v = JSON.parse(row?.value || '{}'); if (v.date === st.date) sent = v.sent || {}; } catch { /* بداية جديدة */ }
-  const fresh = st.problems.filter((p) => !sent[p.id]);
+  try { const v = JSON.parse(row?.value || '{}'); sent = v.outages || {}; } catch { /* بداية جديدة */ }
+  const mark = (p) => String(p.lastPing || p.lastSeen || 'never');
+  const fresh = st.problems.filter((p) => sent[p.id] !== mark(p));
   if (!fresh.length) return { problems: st.problems.length, notified: 0 };
-  const to = (await db.prepare("SELECT email FROM users WHERE active = 1 AND role = 'admin'").all()).results.map((r) => r.email);
+  const pref = await prefsLoader(db);
+  const to = (await db.prepare("SELECT email FROM users WHERE active = 1 AND role = 'admin'").all()).results.map((r) => r.email).filter((e) => pref(e, 'admin').gates === 'on');
+  if (!to.length) { // الجميع أوقفوا التنبيه: تُعلَّم الانقطاعات كي لا تتراكم
+    for (const p of fresh) sent[p.id] = mark(p);
+    await db.prepare("INSERT INTO settings (key, value) VALUES ('gate_alerts', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')").bind(JSON.stringify({ outages: sent })).run();
+    return { problems: st.problems.length, notified: 0, reason: 'muted' };
+  }
   if (!to.length) return { problems: st.problems.length, notified: 0, reason: 'no_recipients' };
   const m = alertMessage(fresh, origin);
   let failed = null;
@@ -97,9 +109,9 @@ export async function alertGates(env, { origin = 'https://nawa-hr.nawa-attendanc
   }
   if (failed) await logMailFailure(db, 'gate.alert', fresh.map((p) => p.id).join(','), failed);
   if (ok) {
-    for (const p of fresh) sent[p.id] = now.toISOString();
+    for (const p of fresh) sent[p.id] = mark(p);
     await db.batch([
-      db.prepare("INSERT INTO settings (key, value) VALUES ('gate_alerts', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')").bind(JSON.stringify({ date: st.date, sent })),
+      db.prepare("INSERT INTO settings (key, value) VALUES ('gate_alerts', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')").bind(JSON.stringify({ outages: sent })),
       db.prepare("INSERT INTO audit_log (actor, action, entity, entity_id, detail) VALUES ('system', 'gate.alert', 'device', ?, ?)").bind(fresh.map((p) => p.id).join(','), JSON.stringify({ states: fresh.map((p) => [p.id, p.state]), to: ok })),
     ]);
   }

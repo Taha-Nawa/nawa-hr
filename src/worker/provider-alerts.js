@@ -5,9 +5,12 @@
  *  - لا تنبيه في العطل الرسمية ولا في إغلاق الطارئ (الحصص تُحسب منها أصلاً)، ويُقصّ الإخلاء الجزئي حصة اليوم.
  *  - إن كانت بوابة مركزه صامتة (لا نبض ولا حركة منذ 20 دقيقة) لا نجزم بغيابه فلا نرسل: مسحه قد يكون عالقاً على الجهاز.
  *  - التنبيه الحيّ نفسه ظاهر دائماً في لوحة «مزوّدو الخدمة» ولوحة اليوم بصرف النظر عن البريد.
+ *  - كل مستلم يختار من «حسابي»: فوري، أو ملخص واحد يومياً عند DIGEST_AT، أو إيقاف (mail-prefs.js).
  *  - يحترم مفتاح الإشعارات rules.notify.enabled ولا يفعل شيئاً إن لم يُضبط بريد. سقف 10 رسائل للتشغيل الواحد (حدود الخطة المجانية).
  */
-import { nowOf } from './util.js';
+import { nowOf, localTime } from './util.js';
+import { tzOf } from './close.js';
+import { prefsLoader } from './mail-prefs.js';
 import { mailerFor, logMailFailure } from './mail.js';
 import { mergeRules } from '../engine/requests.js';
 import { boardFor, loadProviders } from './providers.js';
@@ -16,6 +19,7 @@ import { fmt12 } from './util.js';
 export const EVENING_CRON = '*/30 14-17 * * *';
 const DEFAULT_ORIGIN = 'https://nawa-hr.nawa-attendance.workers.dev';
 const MAX_MAILS = 10;
+const DIGEST_AT = '12:00'; // وقت ملخص «لم يحضر» اليومي (بالتوقيت المحلي)
 const SILENT_MIN = 20;
 const ADMIN = { role: 'admin', email: 'system' };
 const FOOT = '— نظام نوى للشؤون الإدارية، جمعية نوى للثقافة والفنون';
@@ -53,6 +57,7 @@ export async function alertProviders(env, { origin = DEFAULT_ORIGIN, now = nowOf
   const board = await boardFor(env, providers, { now });
   const late = board.items.filter((i) => i.state === 'noshow' && i.session);
   if (!late.length) return { noshow: 0, fresh: 0, sent: 0 };
+  const pref = await prefsLoader(db);
 
   const [done, devs] = await Promise.all([
     db.prepare('SELECT provider_id AS id, session_start AS start FROM provider_alerts WHERE date = ?').bind(board.date).all(),
@@ -69,9 +74,11 @@ export async function alertProviders(env, { origin = DEFAULT_ORIGIN, now = nowOf
       return last && now.getTime() - last <= SILENT_MIN * 60000;
     });
   });
-  if (!fresh.length) return { noshow: late.length, fresh: 0, sent: 0 };
+  const digest = await sendDigest(env, { db, mailer, late, board, pref, origin, now });
+  if (!fresh.length) return { noshow: late.length, fresh: 0, sent: 0, digest };
 
-  const staff = (await db.prepare("SELECT email FROM users WHERE active = 1 AND role IN ('hr', 'admin')").all()).results.map((r) => r.email);
+  const staffAll = (await db.prepare("SELECT email, role FROM users WHERE active = 1 AND role IN ('hr', 'admin')").all()).results;
+  const staff = staffAll.filter((u) => pref(u.email, u.role).providers === 'instant').map((u) => u.email);
   const supIds = [...new Set(fresh.map((i) => i.supervisorId).filter((x) => x != null))];
   const sups = supIds.length
     ? (await db.prepare('SELECT id, email FROM employees WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(supIds)).all()).results
@@ -85,7 +92,7 @@ export async function alertProviders(env, { origin = DEFAULT_ORIGIN, now = nowOf
     (plan.get(k) || plan.set(k, { addr, items: [] }).get(k)).items.push(item);
   };
   for (const a of staff) for (const i of fresh) push(a, i);
-  for (const i of fresh) if (supEmail.has(i.supervisorId)) push(supEmail.get(i.supervisorId), i);
+  for (const i of fresh) if (supEmail.has(i.supervisorId) && pref(supEmail.get(i.supervisorId), 'employee').providers === 'instant') push(supEmail.get(i.supervisorId), i);
 
   let ok = 0;
   let failed = null;
@@ -102,5 +109,27 @@ export async function alertProviders(env, { origin = DEFAULT_ORIGIN, now = nowOf
         .bind(fresh.map((i) => i.code).join(',').slice(0, 200), JSON.stringify({ date: board.date, noshow: fresh.map((i) => [i.code, i.session.start]), to: ok })),
     ]);
   }
-  return { noshow: late.length, fresh: fresh.length, sent: ok };
+  return { noshow: late.length, fresh: fresh.length, sent: ok, digest };
+}
+
+/** ملخص يومي واحد بعد DIGEST_AT لمن اختار «ملخص»: كل من لم يحضر اليوم حتى وقته، مرة واحدة في اليوم. */
+async function sendDigest(env, { db, mailer, late, board, pref, origin, now }) {
+  if (localTime(tzOf(env), now) < DIGEST_AT) return 0;
+  const row = await db.prepare("SELECT value FROM settings WHERE key = 'provider_digest'").first();
+  if (row?.value === board.date) return 0;
+  const staff = (await db.prepare("SELECT email, role FROM users WHERE active = 1 AND role IN ('hr', 'admin')").all()).results
+    .filter((u) => pref(u.email, u.role).providers === 'digest').map((u) => u.email);
+  const supIds = [...new Set(late.map((i) => i.supervisorId).filter((x) => x != null))];
+  const sups = supIds.length ? (await db.prepare('SELECT id, email FROM employees WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(supIds)).all()).results : [];
+  const plan = new Map();
+  const push = (addr, item) => { const k = addr.toLowerCase(); (plan.get(k) || plan.set(k, { addr, items: [] }).get(k)).items.push(item); };
+  for (const a of staff) for (const i of late) push(a, i);
+  for (const s of sups) if (EMAIL_RE.test(s.email || '') && pref(s.email, 'employee').providers === 'digest') for (const i of late) if (i.supervisorId === s.id) push(s.email, i);
+  let ok = 0;
+  for (const { addr, items } of [...plan.values()].slice(0, MAX_MAILS)) {
+    const m = alertMessage(items, origin);
+    try { await mailer.send({ to: addr, ...m, subject: `ملخص اليوم — ${m.subject}` }); ok += 1; } catch (e) { await logMailFailure(db, 'provider.digest', addr, e).catch(() => {}); }
+  }
+  await db.prepare("INSERT INTO settings (key, value) VALUES ('provider_digest', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')").bind(board.date).run();
+  return ok;
 }

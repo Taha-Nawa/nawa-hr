@@ -401,3 +401,6 @@ button.pt-btn.ghost { border: 1.5px solid var(--p-line); }
 .po-bc-grid b { font-size: 0.98rem; color: var(--p-ink); } .po-bc-grid b.over { color: #b00020; } .po-bc-grid b.near { color: #8a5a00; }
 .bd-spend { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 0.75rem; font-weight: 700; margin-top: 2px; white-space: nowrap; }
 .bd-spend.ok { color: #1f7a44; } .bd-spend.near { color: #8a5a00; } .bd-spend.over { color: #b00020; } .bd-spend .po-light { width: 9px; height: 9px; }
+
+.plain-fs { border: 0; padding: 0; margin: .6rem 0 0; display: grid; gap: .35rem; }
+.plain-fs legend { font-weight: 600; margin-bottom: .3rem; padding: 0; }
