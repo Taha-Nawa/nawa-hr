@@ -118,7 +118,7 @@ export async function knownMeta(db, p, today = new Date().toISOString().slice(0,
   } catch { /* جدول العقود */ }
   const ep = await db.prepare('SELECT MIN(from_date) AS f, MAX(to_date) AS t FROM employee_projects WHERE project_id = ?').bind(p.id).first();
   if (ep?.f && (!out.start || ep.f < out.start)) out.start = ep.f;
-  if (ep?.t && ep.t < '2090-01-01' && (!out.end || ep.t > out.end)) out.end = ep.t;
+  // نهاية توزيع الموظفين ليست نهاية المشروع (كثيراً ما تُترك مفتوحة)، فالنهاية من العقود أو سجل المشاريع فقط
   if (p.start_date) out.start = p.start_date;
   if (p.end_date) out.end = p.end_date;
   const cs = (await db.prepare(`SELECT DISTINCT c.name FROM employee_projects ep JOIN employees e ON e.id = ep.employee_id AND e.status = 'active'
