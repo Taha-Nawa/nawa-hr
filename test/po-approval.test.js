@@ -100,3 +100,13 @@ test('المحاسب يقرّر هل يسمح بند الموازنة: لا اع
   const acc = g.body.order.chain.find((x) => x.key === 'accountant');
   assert.equal(acc.budgetOk, true); assert.equal(acc.note, 'ضمن البند 1.1');
 });
+
+test('عدّاد «بانتظارك»: طلبات بانتظار الاعتماد وطلبات أُرجعت', async () => {
+  const { env, u, id } = await world();
+  await call(env, 'POST', `/api/po/${id}/submit`, { cookie: u.emp.cookie });
+  assert.equal((await call(env, 'GET', '/api/po-inbox', { cookie: u.mgr.cookie })).body.pending, 1);
+  assert.equal((await call(env, 'GET', '/api/po-inbox', { cookie: u.acc.cookie })).body.pending, 0);
+  await call(env, 'POST', `/api/po/${id}/decide`, { cookie: u.mgr.cookie, body: { action: 'return', note: 'عدّل' } });
+  const x = await call(env, 'GET', '/api/po-inbox', { cookie: u.emp.cookie });
+  assert.equal(x.body.returned, 1); assert.equal(x.body.total, 1);
+});

@@ -9,9 +9,9 @@
  */
 import { json, clip } from './util.js';
 import { can } from './authz.js';
-import { loadConfig } from './po.js';
+import { loadConfig, chainOf, actsFor } from './po.js';
 import { findProject } from './project-registry.js';
-import { normalizeBudget, totals, issues, poLines, isFinanceDept, KINDS } from '../../public/js/budget-lib.js';
+import { normalizeBudget, totals, issues, poLines, isFinanceDept, KINDS, lineTotal } from '../../public/js/budget-lib.js';
 
 const HIST_KEY = 'budgets_history_v1';
 const bare = (t) => String(t || '').replace(/^\s*[\d٠-٩]+(?:[.\-][\d٠-٩]+)*\s*[-–—:]?\s*/, '').replace(/\s+/g, ' ').trim();
@@ -137,6 +137,49 @@ export async function loadKinds(db) {
 }
 const saveKinds = (db, list) => db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')").bind(KINDS_KEY, JSON.stringify(cleanKinds(list)));
 
+// ---- استهلاك الموازنة: ما صُرف على كل بند من طلبات الشراء المعتمدة، وما هو قيد الاعتماد
+/** بند الموازنة الذي يشير إليه «بند الصرف» في الطلب: بالرمز في أوله، أو بالاسم العربي أو الإنجليزي. */
+export function matchLine(lines, text) {
+  const t = String(text || '').trim();
+  if (!t) return null;
+  const code = (t.match(/^([\d٠-٩]+(?:[.\-][\d٠-٩]+)*)/) || [])[1];
+  if (code) { const l = lines.find((x) => x.code === code); if (l) return l; }
+  const n = norm(t);
+  return lines.find((x) => norm(x.name) === n || norm(x.nameEn) === n) || null;
+}
+/** قيمة الطلب بعملة الموازنة (بسعر الصرف المعتمد للشيكل)، أو null إن تعذّر التحويل. */
+export function inBudgetCurrency(total, cur, meta) {
+  const bc = meta?.currency || 'ILS';
+  if (!cur || cur === bc) return total;
+  const fx = Number(meta?.fx) || 0;
+  if (fx > 0 && cur === 'ILS') return total / fx;
+  return null;
+}
+const LEVEL_NEAR = 0.1; // يُعدّ البند «قارب على النفاد» إن بقي منه أقل من 10%
+export const levelOf = (amount, after) => (after < -0.005 ? 'over' : amount > 0 && after < amount * LEVEL_NEAR ? 'near' : 'ok');
+
+/** لكل بند: المعتمد (صُرف) وقيد الاعتماد، مع الطلبات التي تعذّر تحويل عملتها. exclude: طلب لا يُحسب (الطلب قيد القرار). */
+export async function spendOf(db, projectId, budget, exclude = null) {
+  const out = {}; let unconverted = 0;
+  const rows = (await db.prepare("SELECT id, status, total, currency, project, data FROM purchase_orders WHERE status IN ('approved', 'submitted')").all()).results;
+  const cache = new Map();
+  for (const r of rows) {
+    if (exclude != null && r.id === exclude) continue;
+    let d = {}; try { d = JSON.parse(r.data || '{}'); } catch { /* */ }
+    const name = String(d.meta?.project || r.project || '').trim();
+    if (!cache.has(name)) cache.set(name, name ? await findProject(db, name) : null);
+    if (cache.get(name)?.id !== projectId) continue;
+    const l = matchLine(budget.lines || [], d.meta?.budget);
+    if (!l) continue;
+    const v = inBudgetCurrency(Number(r.total) || 0, r.currency, budget.meta);
+    if (v == null) { unconverted++; continue; }
+    const s = (out[l.code] ||= { approved: 0, pending: 0, count: 0 });
+    s[r.status === 'approved' ? 'approved' : 'pending'] += v; s.count++;
+  }
+  for (const s of Object.values(out)) { s.approved = Math.round(s.approved * 100) / 100; s.pending = Math.round(s.pending * 100) / 100; }
+  return { lines: out, unconverted };
+}
+
 async function accountants(db) {
   const rows = (await db.prepare("SELECT id, name, name_en AS nameEn, job_title AS title, department FROM employees WHERE status = 'active' ORDER BY name").all()).results;
   return rows.filter((r) => isFinanceDept(r.department)).map(({ department, ...r }) => r);
@@ -155,6 +198,17 @@ export function registerBudgetRoutes(add, kit) {
     if (!kinds.length) return bad('أبقِ نوع صرف واحداً على الأقل');
     await db.batch([saveKinds(db, kinds), auditStmt(db, user, 'budget.kinds', 'settings', KINDS_KEY, { count: kinds.length })]);
     return json({ ok: true, kinds });
+  });
+
+  // ما ينتظر المستخدم في تطبيق طلب الشراء (للعدّاد على بطاقة البوابة والقائمة الجانبية)
+  add('GET', '/api/po-inbox', async ({ db, user }) => {
+    const subs = (await db.prepare("SELECT step, chain FROM purchase_orders WHERE status = 'submitted'").all()).results;
+    const pending = subs.filter((r) => actsFor(user, chainOf(r).find((x) => x.key === r.step))).length;
+    const returned = (await db.prepare("SELECT COUNT(*) AS n FROM purchase_orders WHERE requester_id = ? AND status = 'draft' AND return_note IS NOT NULL").bind(user.id).first())?.n || 0;
+    const a = await access(db, user);
+    const toApprove = a.approver ? (await db.prepare("SELECT COUNT(*) AS n FROM project_budgets WHERE status = 'submitted'").first())?.n || 0 : 0;
+    const back = a.emp != null ? (await db.prepare("SELECT COUNT(*) AS n FROM project_budgets b JOIN projects p ON p.id = b.project_id WHERE b.status = 'returned' AND p.accountant_id = ?").bind(a.emp).first())?.n || 0 : 0;
+    return json({ ok: true, pending, returned, budgets: toApprove + back, total: pending + returned + toApprove + back });
   });
 
   add('GET', '/api/budgets/accountants', async ({ db, user }) => {
@@ -342,6 +396,44 @@ export function registerBudgetRoutes(add, kit) {
       auditStmt(db, user, 'budget.return', 'project', id, { note }),
     ]);
     return json({ ok: true });
+  });
+
+  // المصروف لكل بند (لمن يرى المبالغ)
+  add('GET', '/api/budgets/:id/spend', async ({ db, user, params }) => {
+    const a = await access(db, user);
+    const r = await load(db, Number(params.id));
+    if (!r) return notFound('المشروع');
+    if (!rights(a, r).see) return forbidden();
+    const b = r.approved ? parse(r.approved) : parse(r.draft);
+    return json({ ok: true, ...(await spendOf(db, r.id, b)) });
+  });
+
+  // رصيد بند الصرف لطلب شراء: للمحاسب والمالية والتنفيذية (ومن يرى المبالغ) عند القرار
+  add('GET', '/api/po/:id/budget-check', async ({ db, user, params }) => {
+    const po = await db.prepare('SELECT id, status, total, currency, project, data, chain FROM purchase_orders WHERE id = ?').bind(Number(params.id) || 0).first();
+    if (!po) return notFound('الطلب');
+    let d = {}; try { d = JSON.parse(po.data || '{}'); } catch { /* */ }
+    const p = await findProject(db, String(d.meta?.project || po.project || ''));
+    const a = await access(db, user);
+    const r = p ? await load(db, p.id) : null;
+    const inChain = chainOf(po).some((st) => ['accountant', 'finance', 'ed'].includes(st.key) && actsFor(user, st));
+    if (!(a.viewer || inChain || (r && rights(a, r).see))) return forbidden();
+    if (!p) return json({ ok: true, state: 'noproject', message: 'مشروع الطلب غير موجود في سجل المشاريع' });
+    if (!r?.approved) return json({ ok: true, state: 'nobudget', message: 'لا توجد موازنة معتمدة لهذا المشروع بعد' });
+    const b = parse(r.approved);
+    const line = matchLine(b.lines, d.meta?.budget);
+    if (!line) return json({ ok: true, state: 'noline', message: `بند الصرف «${d.meta?.budget || '—'}» غير موجود في الموازنة المعتمدة` });
+    const amount = lineTotal(line);
+    const sp = (await spendOf(db, p.id, b, po.id)).lines[line.code] || { approved: 0, pending: 0, count: 0 };
+    const thisPo = inBudgetCurrency(Number(po.total) || 0, po.currency, b.meta);
+    const remaining = Math.round((amount - sp.approved - sp.pending) * 100) / 100;
+    const after = thisPo == null ? null : Math.round((remaining - thisPo) * 100) / 100;
+    return json({
+      ok: true, state: 'ok', currency: b.meta.currency || 'ILS',
+      line: { code: line.code, name: line.name || line.nameEn, closed: !!line.closed }, amount, approved: sp.approved, pending: sp.pending, count: sp.count,
+      thisPo, remaining, after, level: after == null ? 'unknown' : levelOf(amount, after),
+      ...(thisPo == null ? { message: `الطلب بعملة ${po.currency} والموازنة بعملة ${b.meta.currency}، ولا يوجد سعر صرف معتمد للتحويل` } : {}),
+    });
   });
 
   add('GET', '/api/budgets/:id/log', async ({ db, user, params }) => {

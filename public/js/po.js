@@ -3,9 +3,9 @@
 // المرفقات روابط فقط (Drive/OneDrive...) ولا تُرفع ملفات إلى الخادم.
 import { h, clear, toast, confirmBox, icon, dialog } from './dom.js';
 import { get, post, put, del, api } from './api.js';
-import { frame } from './portal.js';
+import { frame, resetInbox } from './portal.js';
 import { procEditor } from './proc-ui.js';
-import { pickMethod, quotesText } from './budget-lib.js';
+import { pickMethod, quotesText, METHODS as METHODS_AR } from './budget-lib.js';
 import { COLS, normFmt, effFmt, textDir, groupsOf, fixSpans, removeItem, shareNote, unshare, balanceNotes, isLong, DEF as FMT_DEF, COMPACT as FMT_COMPACT } from './po-format.js';
 
 const STATUS = { draft: 'مسودة', submitted: 'بانتظار الاعتماد', approved: 'معتمد', rejected: 'مرفوض' };
@@ -19,9 +19,9 @@ const when = (t) => { if (!t) return '—'; const d = new Date(`${t.replace(' ',
 
 export function links(active, canManage, budgets) {
   return [
-    { href: '#/po', label: 'طلباتي وطلبات فريقي', on: active === 'list' },
+    { href: '#/po', label: 'طلباتي وطلبات فريقي', on: active === 'list', badge: (x) => x.pending + x.returned },
     { href: '#/po/new', label: 'طلب شراء جديد', on: active === 'new' },
-    ...(budgets ? [{ href: '#/po/budgets', label: 'موازنات المشاريع', on: active === 'budgets' }] : []),
+    ...(budgets ? [{ href: '#/po/budgets', label: 'موازنات المشاريع', on: active === 'budgets', badge: (x) => x.budgets }] : []),
     ...(canManage ? [{ href: '#/po/settings', label: 'إعدادات طلب الشراء', on: active === 'settings' }] : []),
     { href: '#/portal', label: 'العودة إلى البوابة' },
   ];
@@ -283,7 +283,8 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
       : m.error ? h('span', { class: 'muted small' }, `آلية الشراء: ${m.error}.`)
         : h('span', null, h('b', null, 'آلية الشراء: '), h('span', { class: `po-mth ${m.method}` }, m.label), m.quotes ? ` — ${quotesText(m.quotes)} على الأقل` : '', m.note ? ` — ${m.note}` : '', h('small', { class: 'muted' }, ` (${src})`)));
     const key = m && !m.error ? m.method : '';
-    if ((st.meta.method || '') !== key) { st.meta.method = key; pushPreview(); }
+    const q = m && !m.error ? m.quotes || 0 : 0;
+    if ((st.meta.method || '') !== key || (st.meta.quotes || 0) !== q) { st.meta.method = key; st.meta.quotes = q; pushPreview(); }
   }
 
   // ---- تنسيق نص الجدول: على العمود كاملاً أو على خانة بعينها، ويُحفظ مع الطلب
@@ -551,8 +552,10 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   const reopen = () => { cleanup(); floatBtn.remove(); renderPoEdit(root, me, { onSignOut, id: String(oid) }); };
   async function submitOrder() {
     if (dirty || saving) { clearTimeout(saveT); dirty = true; await save(); }
-    if (!(await confirmBox('إرسال الطلب للاعتماد؟ بعد الإرسال لا يُعدَّل إلا إذا أُرجع إليك.', 'إرسال'))) return;
-    try { const x = await post(`/api/po/${oid}/submit`); toast(x.status === 'approved' ? `اعتُمد الطلب ${x.number}` : `أُرسل الطلب ${x.number} للاعتماد`); reopen(); } catch (e) { toast(e.message, 'err'); }
+    const need = st.meta.quotes || 0, have = st.links.length;
+    const warn = need > have ? h('p', { class: 'po-qwarn' }, `آلية الشراء لهذا الطلب «${METHODS_AR[st.meta.method] || ''}» تتطلب ${quotesText(need)} على الأقل، والمرفق ${have ? `${have} فقط` : 'لا شيء'}. أضف روابط عروض الأسعار في «المرفقات» قبل الإرسال، أو أرسل الآن وسيرى المعتمِدون النقص.`) : null;
+    if (!(await confirmBox(h('div', null, warn, h('p', null, 'إرسال الطلب للاعتماد؟ بعد الإرسال لا يُعدَّل إلا إذا أُرجع إليك.')), warn ? 'إرسال رغم النقص' : 'إرسال'))) return;
+    try { const x = await post(`/api/po/${oid}/submit`); resetInbox(); toast(x.status === 'approved' ? `اعتُمد الطلب ${x.number}` : `أُرسل الطلب ${x.number} للاعتماد`); reopen(); } catch (e) { toast(e.message, 'err'); }
   }
   function decideDialog(action) {
     const T = { approve: ['اعتماد الطلب', 'اعتماد', 'ملاحظة (اختيارية)'], return: ['إرجاع الطلب لمقدّمه للتعديل', 'إرجاع', 'ما المطلوب تعديله؟ (مطلوب)'], reject: ['رفض الطلب نهائياً', 'رفض', 'سبب الرفض (مطلوب)'] }[action];
@@ -561,12 +564,39 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     const isAcc = order?.step === 'accountant';
     const allow = h('input', { type: 'checkbox', checked: action === 'approve' });
     const accBox = isAcc ? h('label', { class: 'po-allow' }, allow, ` بند الموازنة «${st.meta.budget || '—'}» يسمح بالصرف لهذا الطلب`) : null;
-    const d = dialog({ title: T[0], content: h('div', null, accBox, ta, h('div', { class: 'dlg-actions' },
+    const check = ['accountant', 'finance', 'ed'].includes(order?.step) ? budgetCheckBox((lvl) => { if (isAcc && action === 'approve' && lvl === 'over') allow.checked = false; }) : null;
+    const d = dialog({ title: T[0], content: h('div', null, check, accBox, ta, h('div', { class: 'dlg-actions' },
       h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, 'تراجع'),
       h('button', { type: 'button', class: action === 'approve' ? 'btn btn-primary' : 'btn btn-danger', onclick: async () => {
-        try { const x = await post(`/api/po/${oid}/decide`, { action, note: ta.value, ...(isAcc ? { budgetOk: allow.checked } : {}) }); d.close(); toast(x.status === 'approved' ? 'اعتُمد الطلب نهائياً' : action === 'approve' ? 'اعتُمد وانتقل للخطوة التالية' : action === 'return' ? 'أُرجع لمقدّمه' : 'رُفض الطلب'); reopen(); } catch (e) { toast(e.message, 'err'); }
+        try { const x = await post(`/api/po/${oid}/decide`, { action, note: ta.value, ...(isAcc ? { budgetOk: allow.checked } : {}) }); resetInbox(); d.close(); toast(x.status === 'approved' ? 'اعتُمد الطلب نهائياً' : action === 'approve' ? 'اعتُمد وانتقل للخطوة التالية' : action === 'return' ? 'أُرجع لمقدّمه' : 'رُفض الطلب'); reopen(); } catch (e) { toast(e.message, 'err'); }
       } }, T[1]))) });
     ta.focus();
+  }
+  // رصيد بند الصرف قبل القرار: المبلغ، والمصروف المعتمد، وقيد الاعتماد، وهذا الطلب، والمتبقي بعده — بإشارة ضوئية
+  function budgetCheckBox(onLevel) {
+    const box = h('div', { class: 'po-bcheck' }, h('span', { class: 'muted small' }, 'جارٍ حساب رصيد البند…'));
+    (async () => {
+      let x;
+      try { x = await get(`/api/po/${oid}/budget-check`); } catch { box.remove(); return; }
+      if (x.state !== 'ok') { clear(box).append(h('span', { class: 'muted small' }, `رصيد البند: ${x.message}`)); return; }
+      const c = x.currency;
+      const L = { ok: ['متاح', 'ok'], near: ['قارب على النفاد', 'near'], over: ['يتجاوز رصيد البند', 'over'], unknown: ['تعذّر الحساب', 'near'] }[x.level];
+      const pct = x.amount > 0 ? Math.min(100, Math.max(0, ((x.approved + x.pending) / x.amount) * 100)) : 100;
+      const pctThis = x.amount > 0 && x.thisPo != null ? Math.min(100 - pct, Math.max(0, (x.thisPo / x.amount) * 100)) : 0;
+      clear(box).append(
+        h('div', { class: 'po-bc-head' }, h('i', { class: `po-light ${L[1]}` }), h('b', null, `البند ${x.line.code} — ${x.line.name}`), h('span', { class: `po-bc-lvl ${L[1]}` }, L[0])),
+        h('div', { class: 'po-bc-bar' }, h('i', { class: 'used', style: { width: `${pct}%` } }), h('i', { class: `this ${L[1]}`, style: { width: `${pctThis}%` } })),
+        h('div', { class: 'po-bc-grid' },
+          h('span', null, 'موازنة البند', h('b', null, `${money(x.amount)} ${c}`)),
+          h('span', null, 'صُرف (معتمد)', h('b', null, money(x.approved))),
+          h('span', null, 'قيد الاعتماد', h('b', null, money(x.pending))),
+          h('span', null, 'هذا الطلب', h('b', null, x.thisPo == null ? '—' : money(x.thisPo))),
+          h('span', null, 'المتبقي بعده', h('b', { class: L[1] }, x.after == null ? '—' : money(x.after)))),
+        x.line.closed ? h('p', { class: 'po-qwarn' }, 'هذا البند مغلق في الموازنة.') : null,
+        x.message ? h('p', { class: 'muted small' }, x.message) : null);
+      onLevel?.(x.level);
+    })();
+    return box;
   }
   function approvalBox() {
     if (isNew || !order) return null;
@@ -594,9 +624,13 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     const noteBox = o.status !== 'draft' || o.chain?.length ? h('div', { class: 'po-notein' }, noteIn, h('button', { type: 'button', class: 'pt-btn ghost', onclick: async () => {
       try { await post(`/api/po/${oid}/note`, { note: noteIn.value }); noteIn.value = ''; toast('أُضيفت الملاحظة'); reopen(); } catch (e) { toast(e.message, 'err'); }
     } }, 'إضافة ملاحظة')) : null;
+    const need = st.meta.quotes || 0, have = st.links.length;
+    const quotes = o.status !== 'draft' && need ? h('p', { class: need > have ? 'po-qwarn' : 'po-qok' },
+      `عروض الأسعار: المرفق ${have} من ${quotesText(need)} المطلوبة حسب آلية الشراء «${METHODS_AR[st.meta.method] || ''}»${need > have ? ' — ناقصة' : ''}`) : null;
+    const showCheck = o.status === 'submitted' && !o.mine && o.chain?.some((x) => ['accountant', 'finance', 'ed'].includes(x.key));
     return h('section', { class: 'pt-panel cat-know po-approval' },
       h('h2', null, 'مسار الاعتماد', o.number ? h('small', { class: 'num' }, o.number) : null, statusPill(o)),
-      returned, steps, acts,
+      returned, steps, quotes, showCheck ? budgetCheckBox() : null, acts,
       chain.length ? h('details', { class: 'po-logbox' }, h('summary', null, 'الملاحظات والسجل'), noteBox, log) : null);
   }
 

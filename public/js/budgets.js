@@ -72,7 +72,7 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
   let tab = 'lines';
   const kinds = [...(r.kinds || KINDS)];
   // حالة عرض البنود (تبقى بين إعادات الرسم): المرشح، والبند المفتوح في لوحة الإدخال، والمحدد للتعديل الجماعي، والأقسام المطوية
-  let filter = 'all', cur = null, rowMaker = null;
+  let filter = 'all', cur = null, rowMaker = null, spend = null;
   const picked = new Set(), folded = new Set();
 
   // ---- الحفظ التلقائي
@@ -249,6 +249,16 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
       h('p', { class: 'muted small' }, 'كما في موازنة الممول. تغيير رمز القسم ينقل بنوده معه.'), box);
   }
 
+  // ما صُرف على البند من طلبات الشراء المعتمدة وما هو قيد الاعتماد، والمتبقي بإشارة ضوئية
+  function spendTag(l) {
+    const s = spend?.lines?.[l.code];
+    if (!s) return null;
+    const amount = lineTotal(l), left = Math.round((amount - s.approved - s.pending) * 100) / 100;
+    const lvl = left < -0.005 ? 'over' : amount > 0 && left < amount * 0.1 ? 'near' : 'ok';
+    return h('div', { class: `bd-spend ${lvl}`, title: `صُرف ${money(s.approved)} · قيد الاعتماد ${money(s.pending)} · ${s.count} طلباً` },
+      h('i', { class: `po-light ${lvl}` }), `متبقٍ ${money(left)}`);
+  }
+
   function linesTab() {
     const codes = secCodes();
     const all = b.lines;
@@ -272,7 +282,7 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
           h('div', { class: 'bd-en', dir: 'ltr' }, l.nameEn || '—')),
         h('td', null, l.kind ? h('span', { class: 'bd-kind' }, l.kind) : h('span', { class: 'muted' }, '—'), l.po && !l.closed ? null : h('span', { class: 'bd-nopo', title: 'لا يظهر في طلبات الشراء' }, l.closed ? 'مغلق' : 'لا يُطلب')),
         h('td', { class: 'num' }, calc ? h('span', { dir: 'ltr' }, calc) : h('span', { class: 'bd-miss' }, 'ناقص')),
-        h('td', { class: 'num bd-tot' }, calc ? money(lineTotal(l)) : '—'));
+        h('td', { class: 'num bd-tot' }, calc ? money(lineTotal(l)) : '—', spendTag(l)));
       return tr;
     };
     rowMaker = rowOf;
@@ -449,6 +459,7 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
     paintTotals();
   }
   paintHead();
+  if (r.approved) get(`/api/budgets/${id}/spend`).then((x) => { spend = x; if (tab === 'lines') draw(); }).catch(() => {});
   await draw();
   clear(main).append(head, body);
   if (canEdit && (r.auto || []).length && ['none', 'draft'].includes(status)) { dirty = true; clearTimeout(saveT); saveT = setTimeout(save, 1200); }

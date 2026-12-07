@@ -208,3 +208,25 @@ test('حدود الشراء: الآلية حسب القيمة، وحدود ال�
   l = await call(env, 'GET', '/api/budgets/lines?project=GIZ', { cookie: u.emp.cookie });
   assert.equal(l.body.procurement.source, 'project'); assert.equal(l.body.procurement.currency, 'USD');
 });
+
+test('استهلاك الموازنة: المعتمد وقيد الاعتماد لكل بند، ورصيد البند عند قرار الطلب', async () => {
+  const { env, u, db } = await world();
+  await call(env, 'PUT', '/api/projects/10/accountant', { cookie: u.hr.cookie, body: { accountantId: 3 } });
+  await call(env, 'PUT', '/api/budgets/10', { cookie: u.acc.cookie, body: { budget: GOOD, version: 0 } }); // 1.1 = 150 USD
+  await call(env, 'POST', '/api/budgets/10/submit', { cookie: u.acc.cookie });
+  await call(env, 'POST', '/api/budgets/10/approve', { cookie: u.fin.cookie });
+  const mk = async (budget, q, p, status) => {
+    const id = (await call(env, 'POST', '/api/po', { cookie: u.emp.cookie, body: { data: { meta: { project: 'GIZ', budget, currency: 'USD' }, items: [{ a: 'x', q, p }], sig: [] } } })).body.id;
+    await db.prepare('UPDATE purchase_orders SET status = ? WHERE id = ?').bind(status, id).run();
+    return id;
+  };
+  await mk('1.1 قرطاسية', '1', '100', 'approved');
+  await mk('قرطاسية', '1', '30', 'submitted');
+  const cur = await mk('1.1', '1', '40', 'submitted');
+  const sp = await call(env, 'GET', '/api/budgets/10/spend', { cookie: u.acc.cookie });
+  assert.deepEqual(sp.body.lines['1.1'], { approved: 100, pending: 70, count: 3 });
+  const c = await call(env, 'GET', `/api/po/${cur}/budget-check`, { cookie: u.fin.cookie });
+  assert.equal(c.body.amount, 150); assert.equal(c.body.approved, 100); assert.equal(c.body.pending, 30);
+  assert.equal(c.body.remaining, 20); assert.equal(c.body.after, -20); assert.equal(c.body.level, 'over');
+  assert.equal((await call(env, 'GET', `/api/po/${cur}/budget-check`, { cookie: u.emp.cookie })).status, 403, 'مقدّم الطلب لا يرى المبالغ');
+});

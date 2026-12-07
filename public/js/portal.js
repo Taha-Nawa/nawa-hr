@@ -25,7 +25,10 @@ export function frame(root, me, { title, canManage, data, onSignOut, onCat, link
   const dark = lsGet(THEME_KEY) === 'dark';
   const nav = h('nav', { class: 'pt-nav', 'aria-label': links ? 'التنقل' : 'الأقسام' });
   if (links) { // صفحات تطبيق داخل البوابة (مثل طلب الشراء): روابطه بدل الأقسام
-    nav.append(...links.map((l) => h('a', { href: l.href, class: 'pt-navlink', 'aria-current': l.on ? 'page' : null }, h('span', null, l.label))));
+    const els = links.map((l) => h('a', { href: l.href, class: 'pt-navlink', 'aria-current': l.on ? 'page' : null }, h('span', null, l.label)));
+    nav.append(...els);
+    // عدّاد ما ينتظر المستخدم (طلبات بانتظار اعتماده، طلبات أُرجعت إليه، موازنات)
+    if (links.some((l) => l.badge)) inbox().then((x) => { if (x) links.forEach((l, i) => { const n = l.badge?.(x) || 0; if (n) els[i].append(h('b', { class: 'pt-badge', 'aria-label': `${n} بانتظارك` }, String(n))); }); });
   } else if (data) {
     const apps = data.apps.filter((a) => a.active !== false);
     nav.append(...[['all', 'الكل'], ...data.categories].map(([id, label]) => {
@@ -82,6 +85,14 @@ function openBtn(app) {
   return h('a', { class: 'pt-btn', href: app.url, target: '_blank', rel: 'noopener noreferrer' }, 'فتح', icon('share'), h('span', { class: 'sr-only' }, ' (يفتح في تبويب جديد)'));
 }
 
+// ما ينتظر المستخدم في طلب الشراء: يُطلب مرة لكل عرض صفحة (قيمة واحدة مشتركة لدقيقة)
+let inboxP = null, inboxAt = 0;
+export function inbox() {
+  if (!inboxP || Date.now() - inboxAt > 60000) { inboxAt = Date.now(); inboxP = get('/api/po-inbox').catch(() => null); }
+  return inboxP;
+}
+export const resetInbox = () => { inboxP = null; };
+
 function toolCard(app) {
   const where = app.kind === 'internal' ? 'داخل البوابة' : app.kind === 'group' ? `${app.links?.length || 0} روابط` : hostOf(app.url);
   return h('li', { class: 'pt-tool' },
@@ -89,6 +100,7 @@ function toolCard(app) {
       h('span', { class: 'pt-mono', 'aria-hidden': 'true' }, app.name.trim()[0] || '؟'),
       h('div', null, h('h3', null, app.name), h('span', { class: `pt-pill st-${app.status}` }, STATUS[app.status] || ''))),
     app.desc ? h('p', null, app.desc) : null,
+    String(app.url || '').startsWith('#/po') ? h('div', { class: 'pt-tool-alert', hidden: true, 'data-po-alert': '1' }) : null,
     h('div', { class: 'pt-tool-foot' }, openBtn(app), h('span', { class: 'pt-where', dir: app.kind === 'external' ? 'ltr' : null }, where)));
 }
 
@@ -125,6 +137,12 @@ export async function renderPortal(root, me, { onSignOut }) {
   if (!data) return;
   main = frame(root, me, { title: 'الأدوات والأنظمة', canManage: data.canManage, data, onSignOut, onCat: draw });
   draw();
+  // تنبيه على بطاقة طلب الشراء بما ينتظر المستخدم
+  inbox().then((x) => {
+    if (!x?.total) return;
+    const parts = [x.pending ? `${x.pending} طلب شراء بانتظار اعتمادك` : '', x.returned ? `${x.returned} طلب أُرجع إليك` : '', x.budgets ? `${x.budgets} موازنة بانتظارك` : ''].filter(Boolean);
+    root.querySelectorAll('[data-po-alert]').forEach((el) => { el.hidden = false; clear(el).append(h('b', { class: 'pt-badge' }, String(x.total)), ` ${parts.join(' · ')}`); });
+  });
 }
 
 // ---------------------------------------------------------------- صفحة بطاقة المجموعة
