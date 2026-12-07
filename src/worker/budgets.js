@@ -92,6 +92,41 @@ const rights = (a, p) => {
   return { mine, see: a.viewer || mine, edit: mine || a.approver, approve: a.approver };
 };
 
+/**
+ * بيانات المشروع المعروفة في نظام الشؤون الإدارية، لتعبئة الحقول الفارغة في الموازنة تلقائياً:
+ * الاسم الإنجليزي والممول بالإنجليزية من اسم السجل («الممول / العنوان»)، والاسم المختصر من الاسم العربي،
+ * والشريك والتواريخ من عقود المشروع (وتوزيع الموظفين عليه)، والمراكز من مراكز موظفيه الحاليين.
+ */
+export async function knownMeta(db, p, today = new Date().toISOString().slice(0, 10)) {
+  const out = {};
+  const latin = (t) => /[A-Za-z]/.test(t || '') && !/[\u0600-\u06FF]/.test(t || '');
+  const i = (p.name || '').lastIndexOf('/');
+  const title = i > 0 ? p.name.slice(i + 1).trim() : p.name;
+  const donorPart = i > 0 ? p.name.slice(0, i).trim() : '';
+  if (latin(title)) out.nameEn = title;
+  if (latin(p.donor)) out.donorEn = p.donor; else if (latin(donorPart)) out.donorEn = donorPart;
+  if (p.name_ar) out.shortName = p.name_ar.split(/[:：]/)[0].replace(/^مشروع\s+/, '').trim().slice(0, 60);
+  const own = `(trim(c.project) = ?1 COLLATE NOCASE OR EXISTS (SELECT 1 FROM project_aliases a WHERE a.project_id = ?2 AND a.alias = trim(c.project)))`;
+  try {
+    const c = await db.prepare(`SELECT MIN(NULLIF(c.d_from, '')) AS f, MAX(NULLIF(c.d_to, '')) AS t,
+        (SELECT c2.partner FROM contracts c2 WHERE (trim(c2.project) = ?1 COLLATE NOCASE OR EXISTS (SELECT 1 FROM project_aliases a WHERE a.project_id = ?2 AND a.alias = trim(c2.project)))
+           AND trim(COALESCE(c2.partner, '')) <> '' GROUP BY c2.partner ORDER BY COUNT(*) DESC LIMIT 1) AS partner
+      FROM contracts c WHERE ${own}`).bind(p.name, p.id).first();
+    if (c?.partner) out.partner = c.partner.trim();
+    if (c?.f) out.start = c.f.slice(0, 10);
+    if (c?.t) out.end = c.t.slice(0, 10);
+  } catch { /* جدول العقود */ }
+  const ep = await db.prepare('SELECT MIN(from_date) AS f, MAX(to_date) AS t FROM employee_projects WHERE project_id = ?').bind(p.id).first();
+  if (ep?.f && (!out.start || ep.f < out.start)) out.start = ep.f;
+  if (ep?.t && ep.t < '2090-01-01' && (!out.end || ep.t > out.end)) out.end = ep.t;
+  if (p.start_date) out.start = p.start_date;
+  if (p.end_date) out.end = p.end_date;
+  const cs = (await db.prepare(`SELECT DISTINCT c.name FROM employee_projects ep JOIN employees e ON e.id = ep.employee_id AND e.status = 'active'
+      JOIN centers c ON c.id = e.center_id WHERE ep.project_id = ? AND ? BETWEEN ep.from_date AND ep.to_date ORDER BY c.name`).bind(p.id, today).all()).results.map((r) => r.name);
+  if (cs.length) out.centers = cs.join('، ');
+  return out;
+}
+
 async function accountants(db) {
   const rows = (await db.prepare("SELECT id, name, name_en AS nameEn, job_title AS title, department FROM employees WHERE status = 'active' ORDER BY name").all()).results;
   return rows.filter((r) => isFinanceDept(r.department)).map(({ department, ...r }) => r);
@@ -178,10 +213,17 @@ export function registerBudgetRoutes(add, kit) {
     if (!r.status) { // موازنة لم تبدأ: تُعبّأ من سجل المشاريع
       draft = { ...blank(), meta: { nameAr: r.name_ar || r.name, donor: r.donor || '', start: r.start_date || '', end: r.end_date || '', accountantEmail: r.accountantEmail || '' } };
     }
+    // الحقول الفارغة تُعبّأ مما يعرفه نظام الشؤون الإدارية (وتُحفظ مع أول حفظ)، وتُعلَّم «تلقائي» ليراجعها المحاسب
+    const auto = [];
+    if (r.status !== 'approved' && r.status !== 'submitted') {
+      const known = { ...(await knownMeta(db, r)), ...(r.accountantEmail ? { accountantEmail: r.accountantEmail } : {}), ...(r.donor ? { donor: r.donor } : {}), nameAr: r.name_ar || r.name };
+      draft.meta = draft.meta || {};
+      for (const [k, v] of Object.entries(known)) if (v && (draft.meta[k] == null || draft.meta[k] === '')) { draft.meta[k] = v; auto.push(k); }
+    }
     return json({
       ok: true,
       project: { id: r.id, name: r.name_ar || r.name, code: r.name, accountantId: r.accountant_id, accountant: r.accountant },
-      budget: draft, approved: r.approved ? parse(r.approved) : null,
+      budget: draft, auto, approved: r.approved ? parse(r.approved) : null,
       status: r.status || 'none', version: r.version || 0, returnNote: r.return_note || '',
       submittedAt: r.submitted_at, submittedBy: r.submitted_by, approvedAt: r.approved_at, approvedBy: r.approved_by, updatedAt: r.updated_at, updatedBy: r.updated_by,
       canEdit: rt.edit, canApprove: rt.approve,

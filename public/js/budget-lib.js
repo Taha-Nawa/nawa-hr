@@ -152,3 +152,16 @@ export function diffLines(oldB, newB) {
     removed: [...a.keys()].filter((k) => !b.has(k)).length,
   };
 }
+
+/** حقول البند الناقصة (لإبرازها في لوحة الإدخال ولمرشح «الناقصة»). */
+export function lineMissing(l, sectionCodes) {
+  const m = [];
+  if (!l.code) m.push('code');
+  if (!sectionCodes.includes(l.section)) m.push('section');
+  if (!l.name) m.push('name');
+  if (!l.nameEn) m.push('nameEn');
+  if (!l.kind) m.push('kind');
+  if (l.qty == null || l.qty === '') m.push('qty');
+  if (l.unitCost == null || l.unitCost === '') m.push('unitCost');
+  return m;
+}

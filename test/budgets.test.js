@@ -149,3 +149,16 @@ test('نقل البنود: مطابقة «الممول / العنوان» بال
   assert.deepEqual(b.body.budget.lines.map((l) => l.name), ['ج']);
   assert.equal(c.body.status, 'none'); assert.equal(c.body.budget.lines.length, 0);
 });
+
+test('بيانات المشروع الفارغة تُعبّأ من نظام الشؤون الإدارية وتُعلَّم «تلقائي»', async () => {
+  const { db, env, u } = await world();
+  await db.prepare("UPDATE projects SET name = 'Gesellschaft für Internationale Zusammenarbeit (GIZ)/ Voices of Survival', name_ar = 'أصوات الصمود: تمكين أطفال غزة', donor = 'Gesellschaft für Internationale Zusammenarbeit (GIZ)', accountant_id = 3 WHERE id = 10").run();
+  await db.prepare("INSERT INTO employee_projects (employee_id, funder, project_id, share, from_date, to_date) VALUES (2, 'x', 10, 1, '2026-02-01', '2026-11-30')").run();
+  const g = await call(env, 'GET', '/api/budgets/10', { cookie: u.acc.cookie });
+  const m = g.body.budget.meta;
+  assert.equal(m.nameEn, 'Voices of Survival');
+  assert.equal(m.donorEn, 'Gesellschaft für Internationale Zusammenarbeit (GIZ)');
+  assert.equal(m.shortName, 'أصوات الصمود');
+  assert.equal(m.start, '2026-02-01'); assert.equal(m.end, '2026-11-30');
+  assert.ok(g.body.auto.includes('nameEn') && g.body.auto.includes('start'));
+});

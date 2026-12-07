@@ -4,7 +4,7 @@ import { h, clear, toast, confirmBox, dialog, icon } from './dom.js';
 import { get, put, post } from './api.js';
 import { frame } from './portal.js';
 import { links } from './po.js';
-import { KINDS, CURRENCIES, UNITS, META, normalizeBudget, totals, issues, lineTotal, diffLines } from './budget-lib.js';
+import { KINDS, CURRENCIES, UNITS, META, normalizeBudget, totals, issues, lineTotal, donorShare, diffLines, lineMissing } from './budget-lib.js';
 import { templateFor, readTemplate } from './budget-xlsx.js';
 
 const ST = { none: ['لم تبدأ', 'no'], draft: ['مسودة', 'wa'], submitted: ['بانتظار الاعتماد', 'in'], approved: ['معتمدة', 'ok'], returned: ['أُرجعت للتعديل', 'er'] };
@@ -69,6 +69,9 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
   let version = r.version, status = r.status;
   const canEdit = r.canEdit, ro = !canEdit;
   let tab = 'lines';
+  // حالة عرض البنود (تبقى بين إعادات الرسم): المرشح، والبند المفتوح في لوحة الإدخال، والمحدد للتعديل الجماعي، والأقسام المطوية
+  let filter = 'all', cur = null, rowMaker = null;
+  const picked = new Set(), folded = new Set();
 
   // ---- الحفظ التلقائي
   const stateEl = h('span', { class: 'po-state' }, ro ? 'للاطلاع فقط' : 'محفوظ ✓');
@@ -191,15 +194,37 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
       else if (k === 'total' || k === 'fx') el = inp(b.meta[k], (v) => { b.meta[k] = v; }, { num: true, label });
       else if (k === 'notes') { el = h('textarea', { rows: 3, readonly: ro }); el.value = b.meta.notes || ''; el.addEventListener('input', () => { b.meta.notes = el.value; changed(); }); }
       else el = inp(b.meta[k], (v) => { b.meta[k] = v; }, { label, ltr: /En$|Email$/.test(k) });
-      return h('div', { class: `po-f${k === 'notes' || k === 'nameAr' || k === 'nameEn' ? ' wide' : ''}` }, h('label', null, label, req ? h('span', { class: 'bd-req' }, ' *') : null), el);
+      const isAuto = (r.auto || []).includes(k);
+      if (isAuto) el.classList.add('po-auto');
+      el.addEventListener('input', () => { el.classList.remove('po-auto'); el.parentElement?.querySelector('.po-chip')?.remove(); }, { once: true });
+      return h('div', { class: `po-f${k === 'notes' || k === 'nameAr' || k === 'nameEn' ? ' wide' : ''}` }, h('label', null, label, req ? h('span', { class: 'bd-req' }, ' *') : null,
+        isAuto ? h('span', { class: 'po-chip', title: 'من نظام الشؤون الإدارية — راجعه وعدّله إن لزم' }, 'تلقائي') : null), el);
     });
-    return h('section', { class: 'pt-panel cat-proj' }, h('h2', null, 'بيانات المشروع'), h('div', { class: 'po-grid' }, fields));
+    return h('section', { class: 'pt-panel cat-proj' }, h('h2', null, 'بيانات المشروع'),
+      (r.auto || []).length ? h('p', { class: 'muted small' }, 'الحقول المعلّمة «تلقائي» مأخوذة من نظام الشؤون الإدارية (سجل المشاريع والعقود وتوزيع الموظفين). راجعها؛ العملة والإجمالي ورقم الاتفاقية من اتفاقية التمويل.') : null,
+      h('div', { class: 'po-grid' }, fields));
   }
 
-  function linesTab() {
-    const secBox = h('div', { class: 'bd-secs' });
-    b.sections.forEach((s, i) => secBox.append(h('div', { class: 'bd-sec' },
-      inp(s.code, (v) => { s.code = v; }, { label: 'رمز القسم', cls: 'bd-code', ph: 'رمز', after: () => {} }),
+  // ---- البنود: جدول للعرض والمتابعة، ولوحة جانبية لإدخال بند واحد
+  const secCodes = () => b.sections.map((x) => x.code);
+  const missing = (l) => lineMissing(l, secCodes());
+  const calcText = (l) => {
+    if (l.qty == null || l.unitCost == null) return null;
+    const parts = [money(l.qty)];
+    if (l.months != null && l.months !== 1) parts.push(money(l.months));
+    parts.push(money(l.unitCost));
+    return parts.join(' × ');
+  };
+  const FIELD_LBL = { code: 'الرمز', section: 'القسم', name: 'الاسم بالعربية', nameEn: 'الاسم بالإنجليزية', kind: 'نوع الصرف', qty: 'الكمية', unitCost: 'تكلفة الوحدة' };
+  const newLine = (sec) => {
+    const n = b.lines.filter((l) => l.section === sec).map((l) => parseInt(String(l.code).split('.').pop(), 10)).filter(Number.isFinite);
+    return { code: sec ? `${sec}.${(n.length ? Math.max(...n) : 0) + 1}` : '', section: sec || '', name: '', nameEn: '', kind: '', po: true, unit: '', qty: null, months: null, unitCost: null, share: null, center: '', closed: false, notes: '' };
+  };
+
+  function sectionsPanel() {
+    const box = h('div', { class: 'bd-secs' });
+    b.sections.forEach((s, i) => box.append(h('div', { class: 'bd-sec' },
+      inp(s.code, (v) => { const old = s.code; s.code = v; b.lines.forEach((l) => { if (l.section === old) l.section = v; }); }, { label: 'رمز القسم', cls: 'bd-code', ph: 'رمز' }),
       inp(s.name, (v) => { s.name = v; }, { label: 'اسم القسم', ph: 'اسم القسم بالعربية' }),
       inp(s.nameEn, (v) => { s.nameEn = v; }, { label: 'Section name', ph: 'Section name (English)', ltr: true }),
       h('b', { class: 'num', 'data-sec-total': s.code }, ''),
@@ -208,51 +233,147 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
         if (n && !(await confirmBox(`في هذا القسم ${n} بنداً ستبقى بلا قسم. حذف القسم؟`, 'حذف', true))) return;
         b.sections.splice(i, 1); changed(true);
       } }, '×') : null)));
-    if (canEdit) secBox.append(h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { b.sections.push({ code: String(b.sections.length + 1), name: '', nameEn: '' }); changed(true); } }, icon('plus'), 'إضافة قسم'));
+    if (canEdit) box.append(h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { b.sections.push({ code: String(Math.max(0, ...b.sections.map((x) => parseInt(x.code, 10)).filter(Number.isFinite)) + 1), name: '', nameEn: '' }); changed(true); } }, icon('plus'), 'إضافة قسم'));
+    return h('details', { class: 'pt-panel cat-fin bd-secpanel', open: !b.sections.length || null }, h('summary', null, h('h2', null, 'أقسام الموازنة', h('small', null, b.sections.length))),
+      h('p', { class: 'muted small' }, 'كما في موازنة الممول. تغيير رمز القسم ينقل بنوده معه.'), box);
+  }
 
-    const COLS = ['الرمز', 'اسم البند', 'Budget line (English)', 'نوع الصرف', 'بطلب شراء', 'الوحدة', 'الكمية', 'المدة', 'تكلفة الوحدة', 'الإجمالي', 'نسبة الممول %', 'المركز', 'مغلق', 'ملاحظات', ''];
+  function linesTab() {
+    const codes = secCodes();
+    const all = b.lines;
+    const incomplete = all.filter((l) => missing(l).length);
+    const counts = { all: all.length, missing: incomplete.length, po: all.filter((l) => l.po && !l.closed).length, closed: all.filter((l) => l.closed).length };
+    const pass = (l) => (filter === 'missing' ? missing(l).length > 0 : filter === 'po' ? l.po && !l.closed : filter === 'closed' ? l.closed : true);
+    const done = all.length - incomplete.length;
+
+    // الجدول
     const tb = h('tbody');
-    const secCodes = b.sections.map((s) => s.code);
-    const groups = [...b.sections.map((s) => ({ code: s.code, title: `${s.code} — ${s.name || '(بلا اسم)'}` })),
-      ...(b.lines.some((l) => !secCodes.includes(l.section)) ? [{ code: null, title: 'بنود بلا قسم معرّف' }] : [])];
+    const groups = [...b.sections.map((s) => ({ code: s.code, title: s.name || '(قسم بلا اسم)' })),
+      ...(all.some((l) => !codes.includes(l.section)) ? [{ code: null, title: 'بنود بلا قسم معرّف' }] : [])];
+    const rowOf = (l) => {
+      const miss = missing(l);
+      const calc = calcText(l);
+      const tr = h('tr', { class: `bd-row${cur === l ? ' cur' : ''}${l.closed ? ' bd-closed' : ''}`, tabindex: '0', onclick: (e) => { if (e.target.closest('input')) return; openLine(l); },
+        onkeydown: (e) => { if (e.key === 'Enter') openLine(l); } },
+        h('td', { class: 'c' }, canEdit ? h('input', { type: 'checkbox', checked: picked.has(l), 'aria-label': `تحديد البند ${l.code}`, onchange: (e) => { if (e.target.checked) picked.add(l); else picked.delete(l); paintBulk(); } }) : null),
+        h('td', { class: 'num bd-c' }, l.code || '—'),
+        h('td', null, h('div', { class: 'bd-nm' }, miss.length ? h('span', { class: 'bd-dot', title: `ناقص: ${miss.map((k) => FIELD_LBL[k]).join('، ')}` }) : null, l.name || h('i', { class: 'muted' }, 'بلا اسم')),
+          h('div', { class: 'bd-en', dir: 'ltr' }, l.nameEn || '—')),
+        h('td', null, l.kind ? h('span', { class: 'bd-kind' }, l.kind) : h('span', { class: 'muted' }, '—'), l.po && !l.closed ? null : h('span', { class: 'bd-nopo', title: 'لا يظهر في طلبات الشراء' }, l.closed ? 'مغلق' : 'لا يُطلب')),
+        h('td', { class: 'num' }, calc ? h('span', { dir: 'ltr' }, calc) : h('span', { class: 'bd-miss' }, 'ناقص')),
+        h('td', { class: 'num bd-tot' }, calc ? money(lineTotal(l)) : '—'));
+      return tr;
+    };
+    rowMaker = rowOf;
     for (const g of groups) {
-      const rows = b.lines.filter((l) => (g.code == null ? !secCodes.includes(l.section) : l.section === g.code));
-      tb.append(h('tr', { class: 'bd-gh' }, h('td', { colspan: 9 }, g.title), h('td', { class: 'num' }, g.code == null ? '' : h('b', { 'data-sec-total': g.code })), h('td', { colspan: 5 },
-        canEdit && g.code != null ? h('button', { type: 'button', class: 'po-link', onclick: () => {
-          const n = rows.length + 1;
-          b.lines.splice(b.lines.indexOf(rows[rows.length - 1]) + 1 || b.lines.length, 0, { code: `${g.code}.${n}`, section: g.code, name: '', nameEn: '', kind: '', po: true, unit: '', qty: null, months: null, unitCost: null, share: null, center: '', closed: false, notes: '' });
-          changed(true);
-        } }, '+ بند في هذا القسم') : null)));
-      for (const l of rows) {
-        const tot = h('td', { class: 'num bd-tot' }, money(lineTotal(l)));
-        const upd = () => { tot.textContent = money(lineTotal(l)); };
-        const secSel = h('select', { disabled: ro, 'aria-label': 'القسم', class: 'bd-code' }, secCodes.map((c) => h('option', { value: c, selected: c === l.section }, c)), secCodes.includes(l.section) ? null : h('option', { value: l.section, selected: true }, l.section || '—'));
-        secSel.addEventListener('change', () => { l.section = secSel.value; changed(true); });
-        tb.append(h('tr', { class: l.closed ? 'bd-closed' : null },
-          h('td', null, h('div', { class: 'bd-codes' }, inp(l.code, (v) => { l.code = v; }, { label: 'رمز البند', cls: 'bd-code' }), secSel)),
-          h('td', null, inp(l.name, (v) => { l.name = v; }, { label: 'اسم البند' })),
-          h('td', null, inp(l.nameEn, (v) => { l.nameEn = v; }, { label: 'Budget line', ltr: true })),
-          h('td', null, sel(l.kind, KINDS, (v) => { l.kind = v; }, 'نوع الصرف')),
-          h('td', { class: 'c' }, chk(l.po, (v) => { l.po = v; }, 'يُطلب بطلب شراء')),
-          h('td', null, inp(l.unit, (v) => { l.unit = v; }, { label: 'الوحدة', list: 'bdUnits', cls: 'bd-s' })),
-          h('td', null, inp(l.qty, (v) => { l.qty = v; }, { num: true, label: 'الكمية', cls: 'bd-n', after: upd })),
-          h('td', null, inp(l.months, (v) => { l.months = v; }, { num: true, label: 'المدة', cls: 'bd-n', ph: '1', after: upd })),
-          h('td', null, inp(l.unitCost, (v) => { l.unitCost = v; }, { num: true, label: 'تكلفة الوحدة', cls: 'bd-n', after: upd })),
-          tot,
-          h('td', null, inp(l.share == null ? '' : Math.round(l.share * 10000) / 100, (v) => { l.share = v == null ? null : Math.min(1, Math.max(0, v / 100)); }, { num: true, label: 'نسبة الممول', cls: 'bd-n', ph: '100' })),
-          h('td', null, inp(l.center, (v) => { l.center = v; }, { label: 'المركز', cls: 'bd-s' })),
-          h('td', { class: 'c' }, chk(l.closed, (v) => { l.closed = v; }, 'مغلق')),
-          h('td', null, inp(l.notes, (v) => { l.notes = v; }, { label: 'ملاحظات' })),
-          h('td', null, canEdit ? h('button', { type: 'button', class: 'po-x', 'aria-label': `حذف البند ${l.code}`, onclick: () => { b.lines.splice(b.lines.indexOf(l), 1); changed(true); } }, '×') : null)));
-      }
+      const rows = all.filter((l) => (g.code == null ? !codes.includes(l.section) : l.section === g.code));
+      const shown = rows.filter(pass);
+      if (filter !== 'all' && !shown.length) continue;
+      const fold = folded.has(g.code);
+      tb.append(h('tr', { class: 'bd-gh' },
+        h('td', { colspan: 2 }, h('button', { type: 'button', class: 'bd-fold', 'aria-expanded': String(!fold), onclick: () => { if (fold) folded.delete(g.code); else folded.add(g.code); draw(); } }, fold ? '◂' : '▾', ' ', g.code ?? '')),
+        h('td', { colspan: 3 }, g.title, h('span', { class: 'muted small' }, `  · ${rows.length} بنداً`)),
+        h('td', { class: 'num' }, g.code == null ? '' : h('b', { 'data-sec-total': g.code }))));
+      if (!fold) shown.forEach((l) => tb.append(rowOf(l)));
+      if (!fold && canEdit && g.code != null && filter === 'all') tb.append(h('tr', { class: 'bd-addrow' }, h('td', { colspan: 6 }, h('button', { type: 'button', class: 'po-link', onclick: () => { const l = newLine(g.code); b.lines.splice(rows.length ? b.lines.indexOf(rows[rows.length - 1]) + 1 : b.lines.length, 0, l); changed(); openLine(l); } }, '+ بند في هذا القسم'))));
     }
-    return h('div', null,
-      h('section', { class: 'pt-panel cat-fin' }, h('h2', null, 'أقسام الموازنة'), h('p', { class: 'muted small' }, 'كما في موازنة الممول. مجموع كل قسم يُحسب من بنوده.'), secBox),
-      h('section', { class: 'pt-panel cat-hr' }, h('h2', null, 'بنود الموازنة'),
-        h('p', { class: 'muted small' }, 'الإجمالي = الكمية × المدة × تكلفة الوحدة. «بطلب شراء» يحدد ظهور البند لمقدّم الطلب (ألغِه للرواتب وما لا يُشترى). البند المغلق يبقى للسجل ولا يُطلب عليه.'),
-        b.sections.length ? null : h('p', { class: 'bd-warn' }, 'أضف قسماً أولاً، ثم البنود داخله.'),
-        h('div', { class: 'po-wrap' }, h('table', { class: 'bd-table' }, h('thead', null, h('tr', null, COLS.map((c) => h('th', null, c)))), tb)),
-        h('datalist', { id: 'bdUnits' }, UNITS.map((u) => h('option', { value: u })))));
+
+    const chip = (k, t) => h('button', { type: 'button', class: 'bd-chip', 'aria-pressed': String(filter === k), onclick: () => { filter = k; draw(); } }, t, h('b', null, counts[k]));
+    const bulk = h('div', { class: 'bd-bulk' });
+    function paintBulk() {
+      clear(bulk);
+      if (!picked.size) { bulk.hidden = true; return; }
+      bulk.hidden = false;
+      const secSel = h('select', { 'aria-label': 'نقل المحدد إلى قسم' }, h('option', { value: '' }, 'نقل إلى قسم…'), b.sections.map((s) => h('option', { value: s.code }, `${s.code} — ${s.name}`)));
+      secSel.addEventListener('change', () => { if (!secSel.value) return; picked.forEach((l) => { l.section = secSel.value; }); picked.clear(); changed(true); });
+      const kindSel = h('select', { 'aria-label': 'نوع الصرف للمحدد' }, h('option', { value: '' }, 'نوع الصرف…'), KINDS.map((k) => h('option', { value: k }, k)));
+      kindSel.addEventListener('change', () => { if (!kindSel.value) return; picked.forEach((l) => { l.kind = kindSel.value; }); picked.clear(); changed(true); });
+      bulk.append(h('b', null, `المحدد: ${picked.size}`), secSel, kindSel,
+        h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { picked.forEach((l) => { l.po = true; }); picked.clear(); changed(true); } }, 'بطلب شراء: نعم'),
+        h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { picked.forEach((l) => { l.po = false; }); picked.clear(); changed(true); } }, 'بطلب شراء: لا'),
+        h('button', { type: 'button', class: 'pt-btn ghost danger', onclick: async () => { if (!(await confirmBox(`حذف ${picked.size} بنداً؟`, 'حذف', true))) return; b.lines = b.lines.filter((l) => !picked.has(l)); if (picked.has(cur)) cur = null; picked.clear(); changed(true); } }, 'حذف'),
+        h('button', { type: 'button', class: 'po-link', onclick: () => { picked.clear(); draw(); } }, 'إلغاء التحديد'));
+    }
+    const shownLines = () => [...tb.querySelectorAll('tr.bd-row')].length;
+    const head = h('div', { class: 'bd-lhead' },
+      h('div', { class: 'bd-chips' }, chip('all', 'الكل'), chip('missing', 'ناقصة'), chip('po', 'بطلب شراء'), chip('closed', 'مغلقة')),
+      h('span', { class: 'bd-sp' }),
+      canEdit && incomplete.length ? h('button', { type: 'button', class: 'pt-btn', onclick: () => openLine(incomplete[0]) }, `إكمال الناقص (${incomplete.length})`) : null,
+      canEdit ? h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => {
+        if (!b.sections.length) { toast('أضف قسماً أولاً من «أقسام الموازنة»', 'err'); return; }
+        const sec = cur?.section && codes.includes(cur.section) ? cur.section : b.sections[0].code;
+        const l = newLine(sec); b.lines.push(l); filter = 'all'; changed(); openLine(l);
+      } }, icon('plus'), 'بند جديد') : null);
+    const progress = all.length ? h('div', { class: 'bd-prog' }, h('span', { class: 'muted small' }, `اكتمال البنود: ${done} من ${all.length}`),
+      h('div', { class: 'bd-pbar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(all.length), 'aria-valuenow': String(done) }, h('i', { style: { width: `${Math.round((done / all.length) * 100)}%` } }))) : null;
+    paintBulk();
+    const table = all.length ? h('div', { class: 'po-wrap' }, h('table', { class: 'bd-view' },
+      h('thead', null, h('tr', null, ['', 'الرمز', 'البند', 'النوع', 'الحساب', 'الإجمالي'].map((c) => h('th', null, c)))), tb))
+      : h('p', { class: 'empty' }, b.sections.length ? 'لا بنود بعد. أضف أول بند أو استورد القالب من Excel.' : 'أضف قسماً أولاً من «أقسام الموازنة»، ثم البنود داخله، أو استورد القالب من Excel.');
+    void shownLines;
+    const listPanel = h('section', { class: 'pt-panel cat-hr bd-list' }, h('h2', null, 'بنود الموازنة'), progress, head, bulk, table);
+    return h('div', null, sectionsPanel(), h('div', { class: `bd-split${cur ? ' open' : ''}` }, listPanel, cur ? linePanel(cur) : null));
+  }
+
+  function openLine(l) { cur = l; draw(); requestAnimationFrame(() => { document.querySelector('.bd-panel [data-first]')?.focus(); document.querySelector('.bd-row.cur')?.scrollIntoView({ block: 'nearest' }); }); }
+
+  // لوحة إدخال بند واحد: حقول مجمّعة، والحساب يظهر فوراً، والناقص مؤطّر
+  function linePanel(l) {
+    const miss = new Set(missing(l));
+    const codes = secCodes();
+    const order = b.lines;
+    const i = order.indexOf(l);
+    const calcBox = h('div', { class: 'bd-calc' });
+    const paintCalc = () => {
+      const c = calcText(l);
+      clear(calcBox).append(h('div', null, c ? h('span', { dir: 'ltr' }, `${c} = `) : h('span', { class: 'bd-miss' }, 'أدخل الكمية وتكلفة الوحدة'), c ? h('b', null, `${money(lineTotal(l))} ${b.meta.currency || ''}`) : null),
+        h('div', { class: 'muted small' }, `حصة الممول ${l.share == null ? 100 : Math.round(l.share * 10000) / 100}% = ${money(donorShare(l))} · أخرى ${money(lineTotal(l) - donorShare(l))}`));
+    };
+    const note = h('p');
+    const paintMiss = () => {
+      const m = missing(l);
+      document.querySelectorAll('.bd-panel .bd-fld[data-key]').forEach((f) => f.classList.toggle('miss', m.includes(f.dataset.key)));
+      note.className = m.length ? 'bd-missnote' : 'bd-good small';
+      note.textContent = m.length ? `ناقص: ${m.map((k) => FIELD_LBL[k]).join('، ')}` : 'البند مكتمل ✓';
+    };
+    const refreshRow = () => { paintCalc(); paintTotals(); paintMiss(); const old = document.querySelector('.bd-row.cur'); if (old && rowMaker) old.replaceWith(rowMaker(l)); };
+    const fld = (key, label, el, wide) => h('label', { class: `bd-fld${wide ? ' wide' : ''}${miss.has(key) ? ' miss' : ''}`, 'data-key': key }, h('span', null, label, ['code', 'section', 'name', 'nameEn', 'kind', 'qty', 'unitCost'].includes(key) ? h('i', { class: 'bd-req' }, ' *') : null), el);
+    const text = (key, opts = {}) => inp(l[key], (v) => { l[key] = v; }, { ...opts, label: opts.label, after: refreshRow });
+    const num = (key, opts = {}) => inp(l[key], (v) => { l[key] = v; }, { num: true, ...opts, after: refreshRow });
+    const nameEl = text('name', { label: 'الاسم بالعربية' }); nameEl.dataset.first = '1';
+    const secSel = h('select', { disabled: ro, 'aria-label': 'القسم' }, codes.map((c) => h('option', { value: c, selected: c === l.section }, `${c} — ${b.sections.find((s) => s.code === c)?.name || ''}`)),
+      codes.includes(l.section) ? null : h('option', { value: l.section, selected: true }, l.section || 'اختر القسم'));
+    secSel.addEventListener('change', () => { l.section = secSel.value; changed(true); });
+    const codeEl = inp(l.code, (v) => { l.code = v; }, { label: 'رمز البند', ltr: true });
+    codeEl.addEventListener('change', () => draw());
+    const shareEl = inp(l.share == null ? '' : Math.round(l.share * 10000) / 100, (v) => { l.share = v == null ? null : Math.min(1, Math.max(0, v / 100)); }, { num: true, label: 'نسبة مساهمة الممول', ph: '100', after: refreshRow });
+    const go = (j) => { if (order[j]) openLine(order[j]); };
+    const nextMissing = () => { const rest = [...order.slice(i + 1), ...order.slice(0, i)].find((x) => missing(x).length); if (rest) openLine(rest); else { toast('اكتملت كل البنود ✓'); cur = null; draw(); } };
+    paintCalc();
+    requestAnimationFrame(paintMiss);
+    return h('aside', { class: 'pt-panel bd-panel', 'aria-label': `البند ${l.code}` },
+      h('div', { class: 'bd-ph' }, h('b', null, `البند ${l.code || 'جديد'}`), h('span', { class: 'muted small' }, `${i + 1} من ${order.length}`), h('span', { class: 'bd-sp' }),
+        h('button', { type: 'button', class: 'bd-nav', 'aria-label': 'البند السابق', disabled: i <= 0, onclick: () => go(i - 1) }, '‹'),
+        h('button', { type: 'button', class: 'bd-nav', 'aria-label': 'البند التالي', disabled: i >= order.length - 1, onclick: () => go(i + 1) }, '›'),
+        h('button', { type: 'button', class: 'po-x', 'aria-label': 'إغلاق اللوحة', onclick: () => { cur = null; draw(); } }, '×')),
+      note,
+      h('h3', null, 'البند'),
+      h('div', { class: 'bd-fgrid' }, fld('code', 'الرمز', codeEl), fld('section', 'القسم', secSel), fld('name', 'الاسم بالعربية', nameEl, true), fld('nameEn', 'Budget line (English)', text('nameEn', { ltr: true }), true)),
+      h('h3', null, 'التصنيف'),
+      h('div', { class: 'bd-fgrid' },
+        fld('kind', 'نوع الصرف', sel(l.kind, KINDS, (v) => { l.kind = v; refreshRow(); }, 'نوع الصرف')),
+        fld('po', 'يُطلب بطلب شراء؟', chk(l.po, (v) => { l.po = v; refreshRow(); }, 'يُطلب بطلب شراء')),
+        fld('unit', 'الوحدة', text('unit', { list: 'bdUnits' })), fld('center', 'المركز المستفيد', text('center'))),
+      h('h3', null, 'الحساب'),
+      h('div', { class: 'bd-fgrid three' }, fld('qty', 'الكمية', num('qty')), fld('months', 'المدة / التكرار', num('months', { ph: '1' })), fld('unitCost', 'تكلفة الوحدة', num('unitCost'))),
+      calcBox,
+      h('div', { class: 'bd-fgrid' }, fld('share', 'نسبة مساهمة الممول %', shareEl), fld('closed', 'مغلق (للسجل فقط)', chk(l.closed, (v) => { l.closed = v; refreshRow(); }, 'مغلق'))),
+      h('label', { class: 'bd-fld wide' }, h('span', null, 'ملاحظات'), text('notes')),
+      h('datalist', { id: 'bdUnits' }, UNITS.map((u) => h('option', { value: u }))),
+      canEdit ? h('div', { class: 'bd-pacts' },
+        h('button', { type: 'button', class: 'pt-btn', onclick: () => { if (dirty) save(); nextMissing(); } }, 'حفظ والتالي الناقص'),
+        h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { const c = newLine(l.section); order.splice(i + 1, 0, c); changed(); openLine(c); } }, '+ بند بعده'),
+        h('button', { type: 'button', class: 'pt-btn ghost danger', onclick: async () => { if (!(await confirmBox(`حذف البند ${l.code || ''}؟`, 'حذف', true))) return; order.splice(i, 1); picked.delete(l); cur = order[i] || order[i - 1] || null; changed(true); } }, 'حذف')) : null);
   }
 
   async function logTab() {
@@ -281,4 +402,5 @@ export async function renderBudgetEdit(root, me, { onSignOut, id }) {
   paintHead();
   await draw();
   clear(main).append(head, body);
+  if (canEdit && (r.auto || []).length && ['none', 'draft'].includes(status)) { dirty = true; clearTimeout(saveT); saveT = setTimeout(save, 1200); }
 }
