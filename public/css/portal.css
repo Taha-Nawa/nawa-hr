@@ -166,6 +166,9 @@ button.pt-btn.ghost { border: 1.5px solid var(--p-line); }
 .po-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.8fr); gap: 18px; align-items: start; }
 .po-form { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .po-side-preview { position: sticky; top: 76px; background: var(--p-card); border: 1px solid var(--p-line); border-radius: 16px; box-shadow: var(--p-sh); overflow: hidden; }
+.po-layout.no-prev { grid-template-columns: minmax(0, 1fr); }
+.po-layout.no-prev .po-side-preview { position: absolute; inset-inline-start: -10000px; top: 0; width: 560px; visibility: hidden; pointer-events: none; }
+.po-prev-btn { margin-inline-end: auto; }
 .po-prev-head { padding: 10px 14px; font-family: var(--f-head); font-weight: 700; border-bottom: 1px solid var(--p-line); background: var(--p-tint); }
 .po-frame-box { position: relative; overflow: hidden; background: #fff; }
 .po-preview { display: block; border: 0; background: #fff; transform-origin: top right; position: absolute; top: 0; right: 0; }
