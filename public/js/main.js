@@ -11,6 +11,7 @@ import './pwa.js';
 import { withPhoto } from './avatar.js';
 import { renderPortal, renderPortalAdmin, renderPortalGroup } from './portal.js';
 import { renderPoList, renderPoEdit, renderPoSettings } from './po.js';
+import { renderBudgetList, renderBudgetEdit } from './budgets.js';
 
 const ROLE_LABEL = { employee: 'موظف', manager: 'مدير مباشر', hr: 'موارد بشرية', director: 'مدير عام', admin: 'مسؤول النظام' };
 const ALL = ['employee', 'manager', 'hr', 'director', 'admin'];
@@ -262,11 +263,12 @@ async function route() {
   const path = current();
   // البوابة: الصفحة الأولى بعد الدخول، خارج إطار نظام الشؤون الإدارية
   // طلب الشراء: تطبيق داخل البوابة بإطارها
-  const poRoute = path.match(/^po(?:\/(new|settings|\d{1,9}))?$/);
+  const poRoute = path.match(/^po(?:\/(new|settings|budgets|\d{1,9})(?:\/(\d{1,9}))?)?$/);
   if (poRoute) {
     mode = 'portal';
     const opt = { onSignOut: signOut };
-    if (!poRoute[1]) await renderPoList(root, me, opt);
+    if (poRoute[1] === 'budgets') await (poRoute[2] ? renderBudgetEdit(root, me, { ...opt, id: poRoute[2] }) : renderBudgetList(root, me, opt));
+    else if (!poRoute[1]) await renderPoList(root, me, opt);
     else if (poRoute[1] === 'settings') await renderPoSettings(root, me, opt);
     else await renderPoEdit(root, me, { ...opt, id: poRoute[1] });
     window.scrollTo(0, 0);

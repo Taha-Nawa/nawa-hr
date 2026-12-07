@@ -15,10 +15,11 @@ const money = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDig
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/[^0-9.-]/g, '')); return Number.isFinite(n) ? n : 0; };
 const when = (t) => { if (!t) return '—'; const d = new Date(`${t.replace(' ', 'T')}Z`); return Number.isNaN(+d) ? t : d.toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 
-function links(active, canManage) {
+export function links(active, canManage, budgets) {
   return [
     { href: '#/po', label: 'طلباتي وطلبات فريقي', on: active === 'list' },
     { href: '#/po/new', label: 'طلب شراء جديد', on: active === 'new' },
+    ...(budgets ? [{ href: '#/po/budgets', label: 'موازنات المشاريع', on: active === 'budgets' }] : []),
     ...(canManage ? [{ href: '#/po/settings', label: 'إعدادات طلب الشراء', on: active === 'settings' }] : []),
     { href: '#/portal', label: 'العودة إلى البوابة' },
   ];
@@ -30,7 +31,7 @@ export async function renderPoList(root, me, { onSignOut }) {
   let main = frame(root, me, { title: 'طلبات الشراء', onSignOut, links: links('list') });
   let r, c;
   try { [r, c] = await Promise.all([get('/api/po'), get('/api/po/config')]); } catch (e) { clear(main).append(h('div', { class: 'notice notice-err' }, e.message)); return; }
-  main = frame(root, me, { title: 'طلبات الشراء', onSignOut, links: links('list', c.canManage) });
+  main = frame(root, me, { title: 'طلبات الشراء', onSignOut, links: links('list', c.canManage, c.budgets) });
   const table = (rows, mine) => (rows.length ? h('div', { class: 'po-wrap' }, h('table', { class: 'po-table' },
     h('thead', null, h('tr', null, ['العنوان', 'المشروع', 'التنفيذ المخطط', 'الإجمالي', 'الحالة', mine ? null : 'مقدّم الطلب', 'آخر تعديل'].filter((x) => x !== null).map((t) => h('th', null, t)))),
     h('tbody', null, rows.map((o) => h('tr', null,
@@ -63,7 +64,7 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   const funders = (pre.prefill.funders || []).map((x) => x.toLowerCase());
   const mine = cfg.projects.filter((x) => { const d = x.donor.toLowerCase(); return d && funders.some((y) => d.includes(y) || y.includes(d)); });
   const myProjects = mine.length ? mine : cfg.projects;
-  main = frame(root, me, { title: 'طلب شراء / خدمة', onSignOut, links: links(isNew ? 'new' : '', cfgR.canManage) });
+  main = frame(root, me, { title: 'طلب شراء / خدمة', onSignOut, links: links(isNew ? 'new' : '', cfgR.canManage, cfgR.budgets) });
 
   // الحالة: نفس صيغة بيانات النموذج المعتمد (meta/addr/items/sig) كي تولّد المعاينة والطباعة منها مباشرة
   let st = { meta: { project: '', donor: '', budget: '', center: '', date: '', currency: 'ILS' }, addr: '', items: [], sig: Array(SIG_LEN).fill(''), lang: 'ar', auto: [], links: [] };
@@ -206,6 +207,35 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     return h('div', { class: `po-f${opts.wide ? ' wide' : ''}` }, h('label', { for: fid }, label, chip(key)), el);
   }
   const datalist = (idName, values) => h('datalist', { id: idName }, values.map((v) => h('option', { value: v })));
+  // بنود الصرف من الموازنة المعتمدة للمشروع (أسماء بلا مبالغ) ومحاسبه من سجل المشاريع؛ القوائم القديمة احتياط إن لم تُعتمد موازنة
+  let reg = { name: null, lines: [], accountant: null }, linesT = null;
+  async function loadBudgetLines() {
+    const name = (st.meta.project || '').trim();
+    if (name === reg.name) return;
+    reg = { name, lines: [], accountant: null };
+    if (!name) { paintBudgetList(); return; }
+    try {
+      const x = await get(`/api/budgets/lines?project=${encodeURIComponent(name)}`);
+      if ((st.meta.project || '').trim() !== name) return;
+      reg = { name, lines: x.lines || [], accountant: x.accountant };
+    } catch { /* القوائم الاحتياطية */ }
+    paintBudgetList();
+    const k = `sig:${S.accountant}`;
+    if (canEdit && reg.accountant?.name && (!st.sig[S.accountant] || isAuto(k)) && st.sig[S.accountant] !== reg.accountant.name) {
+      st.sig[S.accountant] = reg.accountant.name; if (!st.auto.includes(k)) st.auto.push(k); draw(); changed();
+    }
+  }
+  function budgetValues() {
+    if (reg.lines.length) return reg.lines.map((l) => `${l.code} ${l.name}`);
+    const prj = projectOf();
+    return prj ? prj.budgets : [...new Set(myProjects.flatMap((p) => p.budgets))];
+  }
+  function paintBudgetList() {
+    const dl = document.getElementById('poBudgets');
+    if (dl) clear(dl).append(...budgetValues().map((v) => h('option', { value: v })));
+    const hint = document.getElementById('poBudgetHint');
+    if (hint) hint.textContent = reg.lines.length ? `من الموازنة المعتمدة للمشروع (${reg.lines.length} بنداً)` : '';
+  }
   const projectOf = () => cfg.projects.find((p) => p.name.trim() === st.meta.project.trim());
 
   const body = h('div', { class: 'po-form' });
@@ -424,6 +454,7 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
       h('section', { class: 'pt-panel cat-proj' }, h('h2', null, 'المشروع والموازنة'),
         h('div', { class: 'po-grid' },
           input('اسم المشروع', 'meta:project', () => st.meta.project, (v) => { st.meta.project = v; }, { list: 'poProjects', wide: true, after: () => {
+            clearTimeout(linesT); linesT = setTimeout(loadBudgetLines, 500);
             const p = projectOf();
             if (p) {
               if (!st.meta.donor || isAuto('meta:donor')) { st.meta.donor = p.donor; if (!st.auto.includes('meta:donor')) st.auto.push('meta:donor'); }
@@ -433,10 +464,11 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
           } }),
           input('اسم الممول', 'meta:donor', () => st.meta.donor, (v) => { st.meta.donor = v; }, { list: 'poDonors' }),
           input('بند الصرف', 'meta:budget', () => st.meta.budget, (v) => { st.meta.budget = v; }, { list: 'poBudgets', wide: true }),
+          h('p', { id: 'poBudgetHint', class: 'muted small po-bhint' }, reg.lines.length ? `من الموازنة المعتمدة للمشروع (${reg.lines.length} بنداً)` : ''),
           input('المركز', 'meta:center', () => st.meta.center, (v) => { st.meta.center = v; }, { list: 'poCenters' })),
         datalist('poProjects', myProjects.map((p) => p.name)),
         datalist('poDonors', [...new Set(myProjects.map((p) => p.donor).filter(Boolean))]),
-        datalist('poBudgets', prj ? prj.budgets : [...new Set(myProjects.flatMap((p) => p.budgets))]),
+        datalist('poBudgets', budgetValues()),
         datalist('poCenters', pre.prefill.centers || [])),
       h('section', { class: 'pt-panel cat-hr' }, h('h2', null, 'الأصناف والخدمات'), itemsTable()),
       h('section', { class: 'pt-panel cat-it' }, h('h2', null, 'المرفقات (روابط)'), linksBox()),
@@ -481,6 +513,7 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     } }, 'حذف المسودة') : null);
 
   draw();
+  loadBudgetLines();
   layout.append(body, h('aside', { class: 'po-side-preview' }, h('div', { class: 'po-prev-head' }, h('span', null, 'معاينة النموذج المعتمد'), prevBtn), frameBox));
   document.querySelectorAll('.po-prev-float').forEach((x) => x.remove());
   document.body.append(floatBtn); // خارج حاويات الصفحة كي يبقى ثابتاً على حافة الشاشة
@@ -499,14 +532,14 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
 }
 
 // ---------------------------------------------------------------- إعدادات طلب الشراء (المسؤول)
-// المراكز والمسؤول المباشر من الهيكلية تلقائياً؛ هنا فقط: مشاريع الموازنة وبنودها، ومحاسب كل مشروع، ومن يعتمد عن
+// المراكز والمسؤول المباشر من الهيكلية تلقائياً، والمشاريع وبنودها ومحاسبوها في «موازنات المشاريع»؛ هنا فقط من يعتمد عن
 // الشؤون الإدارية والمالية والمديرة التنفيذية — كلهم يُختارون من موظفي الهيكلية لا تُكتب أسماؤهم.
 export async function renderPoSettings(root, me, { onSignOut }) {
-  let main = frame(root, me, { title: 'إعدادات طلب الشراء', onSignOut, links: links('settings', true) });
+  let main = frame(root, me, { title: 'إعدادات طلب الشراء', onSignOut, links: links('settings', true, true) });
   let r;
   try { r = await get('/api/po/config'); } catch (e) { clear(main).append(h('div', { class: 'notice notice-err' }, e.message)); return; }
   if (!r.canManage) { location.replace('#/po'); return; }
-  main = frame(root, me, { title: 'إعدادات طلب الشراء', onSignOut, links: links('settings', true) });
+  main = frame(root, me, { title: 'إعدادات طلب الشراء', onSignOut, links: links('settings', true, true) });
   const cfg = structuredClone(r.config);
   const people = r.people || [];
   const field = (label, el) => h('div', { class: 'po-f' }, h('label', null, label), el);
@@ -523,23 +556,15 @@ export async function renderPoSettings(root, me, { onSignOut }) {
         h('div', { class: 'po-grid' },
           field('مدير/ة الشؤون الإدارية والمالية', personSelect(cfg.signers.financeId, (v) => { cfg.signers.financeId = v; })),
           field('المديرة التنفيذية', personSelect(cfg.signers.edId, (v) => { cfg.signers.edId = v; })))),
-      ...cfg.projects.map((p, i) => {
-        const b = h('textarea', { rows: 6, oninput: (e) => { p.budgets = e.target.value.split('\n'); } });
-        b.value = p.budgets.join('\n');
-        return h('section', { class: 'pt-panel cat-proj' },
-          h('h2', null, p.name || 'مشروع جديد', h('button', { type: 'button', class: 'po-x', 'aria-label': 'حذف المشروع', onclick: async () => { if (await confirmBox(`حذف «${p.name}»؟`, 'حذف', true)) { cfg.projects.splice(i, 1); draw(); } } }, '×')),
-          h('div', { class: 'po-grid' },
-            h('div', { class: 'wide' }, field('اسم المشروع', h('input', { value: p.name, oninput: (e) => { p.name = e.target.value; } }))),
-            field('الممول (كما في توزيع المشاريع للموظفين)', h('input', { value: p.donor, oninput: (e) => { p.donor = e.target.value; } })),
-            field('محاسب المشروع', personSelect(p.accountantId, (v) => { p.accountantId = v; })),
-            h('div', { class: 'wide' }, field('بنود الصرف (بند في كل سطر)', b))));
-      }),
-      h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { cfg.projects.push({ name: '', donor: '', budgets: [], accountantId: null, accountant: {} }); draw(); } }, icon('plus'), 'إضافة مشروع'));
+      h('section', { class: 'pt-panel cat-proj' }, h('h2', null, 'المشاريع وبنود الصرف ومحاسبوها'),
+        h('p', null, 'انتقلت إلى «موازنات المشاريع»: الموارد البشرية أو المسؤول يُسند محاسب كل مشروع من دائرة الشؤون المالية والإدارية، والمحاسب يبني الموازنة وبنودها (أو يستوردها من قالب Excel)، ومدير/ة الشؤون الإدارية والمالية يعتمدها؛ وبعدها فقط تظهر بنودها في طلبات الشراء.'),
+        cfg.projects.length ? h('p', { class: 'muted small' }, `القوائم القديمة لـ${cfg.projects.length} مشروعاً محفوظة كما هي وتُستخدم احتياطاً فقط لمشروع لم تُعتمد موازنته بعد.`) : null,
+        h('a', { class: 'pt-btn', href: '#/po/budgets' }, 'فتح موازنات المشاريع')));
   }
   draw();
   clear(main).append(
     h('div', { class: 'po-bar' }, h('span', { class: 'muted' }, 'يرى كل موظف مشاريعه فقط (حسب توزيع المشاريع) وبنودها.'),
-      h('a', { class: 'pt-btn ghost', href: '/po/budget-template.xlsx', download: 'قالب موازنة مشروع - بوابة النوى.xlsx' }, 'تنزيل قالب الموازنة (Excel)'),
+
       h('button', { type: 'button', class: 'pt-btn gold', onclick: async () => {
         try { const x = await put('/api/po/config', { config: cfg }); Object.assign(cfg, x.config); toast('حُفظت الإعدادات'); draw(); } catch (e) { toast(e.message, 'err'); }
       } }, 'حفظ الإعدادات')),

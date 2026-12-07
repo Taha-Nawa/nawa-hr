@@ -1,0 +1,98 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { apiEnv, login, call, seedOrg } from './helpers/api.js';
+import { normalizeBudget, totals, issues, poLines, lineTotal, toIso, fromTemplate, isFinanceDept, diffLines } from '../public/js/budget-lib.js';
+
+const META = { nameAr: 'مشروع أ', nameEn: 'Project A', shortName: 'أ', donor: 'ممول', donorEn: 'Donor', start: '2026-01-01', end: '2026-12-31', currency: 'USD', total: 1150 };
+const GOOD = {
+  meta: META,
+  sections: [{ code: '1', name: 'مواد' }, { code: '2', name: 'كوادر' }],
+  lines: [
+    { code: '1.1', section: '1', name: 'قرطاسية', nameEn: 'Stationery', kind: 'سلع ومواد', po: 'نعم', qty: 10, unitCost: 15 },
+    { code: '2.1', section: '2', name: 'رواتب', nameEn: 'Salaries', kind: 'رواتب وأجور', po: 'لا', qty: 1, months: 10, unitCost: 100 },
+  ],
+};
+
+test('budget-lib: الحساب والتحقق', () => {
+  const b = normalizeBudget(GOOD).budget;
+  assert.equal(lineTotal(b.lines[1]), 1000);
+  assert.deepEqual(totals(b), { sum: 1150, donor: 1150, other: 0, diff: 0, bySection: { 1: 150, 2: 1000 } });
+  assert.deepEqual(issues(b), []);
+  assert.deepEqual(poLines(b).map((l) => l.code), ['1.1'], 'الرواتب لا تُطلب بطلب شراء');
+  const bad = normalizeBudget({ ...GOOD, meta: { ...META, total: 1000 }, lines: [...GOOD.lines, { code: '1.1', section: '9', name: 'x' }] }).budget;
+  const list = issues(bad).join('\n');
+  assert.match(list, /الرمز مكرر/); assert.match(list, /غير معرّف/); assert.match(list, /لا يساوي/);
+  assert.equal(toIso('05/03/2026'), '2026-03-05'); assert.equal(toIso(46000), '2025-12-09');
+  assert.ok(isFinanceDept('الشؤون الإدارية والمالية')); assert.ok(isFinanceDept('دائرة الشؤون المالية والإدارية')); assert.ok(!isFinanceDept('البرامج'));
+  assert.equal(normalizeBudget({ lines: [{ code: 'a', share: 80 }] }).budget.lines[0].share, 0.8);
+});
+
+test('budget-lib: قراءة القالب ومقارنة البنود', () => {
+  const pr = [[], [], [], [], ...[['', 'م أ'], ['', 'P A'], ['', 'ق'], ['', 'د'], ['', 'D'], ['', ''], ['', ''], ['', '01/01/2026'], ['', '31/12/2026'], ['', 'usd'], ['', ''], ['', 150]]];
+  const sr = [[], [], [], [], ['1', 'مواد']];
+  const lr = [[], [], [], [], ['مثال', '1', '', 'مثال'], ['1.1', '1', '', 'قرطاسية', 'Stationery', 'سلع ومواد', 'نعم', 'حزمة', 10, '', 15, 1, '', '', '', '', 'نشط', '']];
+  const r = fromTemplate([{ name: 'بيانات المشروع', rows: pr }, { name: 'الأقسام', rows: sr }, { name: 'بنود الموازنة', rows: lr }]);
+  assert.equal(r.budget.meta.currency, 'USD'); assert.equal(r.budget.meta.start, '2026-01-01');
+  assert.equal(r.budget.lines.length, 1, 'صف المثال يُتجاهل');
+  assert.deepEqual(issues(r.budget), []);
+  assert.deepEqual(diffLines({ lines: [] }, r.budget), { added: 1, changed: 0, removed: 0 });
+  assert.match(fromTemplate([{ name: 'x', rows: [] }]).error, /ليس قالب/);
+});
+
+async function world() {
+  const { db, env } = await apiEnv();
+  await seedOrg(db);
+  await db.prepare("UPDATE employees SET department = 'الشؤون المالية والإدارية' WHERE id IN (3, 4)").run();
+  await db.prepare("INSERT INTO projects (id, name) VALUES (10, 'GIZ')").run();
+  await db.prepare("INSERT INTO settings (key, value) VALUES ('po_config', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify({ centers: [], projects: [], signers: { financeId: 4 } })).run();
+  const u = {
+    acc: await login(db, 'acc@nawaculture.org', 'employee', 3), // محاسب
+    fin: await login(db, 'fin@nawaculture.org', 'employee', 4), // مدير/ة المالية (المعتمِد)
+    emp: await login(db, 'emp@nawaculture.org', 'employee', 2),
+    hr: await login(db, 'hr@nawaculture.org', 'hr', null),
+  };
+  return { db, env, u };
+}
+
+test('الموازنة: الإسناد، المسودة، الإرسال، الاعتماد، والصلاحيات', async () => {
+  const { db, env, u } = await world();
+  const acc = await call(env, 'GET', '/api/budgets/accountants', { cookie: u.hr.cookie });
+  assert.deepEqual(acc.body.accountants.map((a) => a.id).sort(), [3, 4]);
+  assert.equal((await call(env, 'PUT', '/api/projects/10/accountant', { cookie: u.hr.cookie, body: { accountantId: 2 } })).status, 400, 'ليس من المالية');
+  assert.equal((await call(env, 'PUT', '/api/projects/10/accountant', { cookie: u.emp.cookie, body: { accountantId: 3 } })).status, 403);
+  assert.equal((await call(env, 'PUT', '/api/projects/10/accountant', { cookie: u.hr.cookie, body: { accountantId: 3 } })).status, 200);
+
+  const g0 = await call(env, 'GET', '/api/budgets/10', { cookie: u.acc.cookie });
+  assert.equal(g0.status, 200); assert.equal(g0.body.status, 'none'); assert.equal(g0.body.canEdit, true);
+  assert.equal((await call(env, 'GET', '/api/budgets/10', { cookie: u.emp.cookie })).status, 403);
+  assert.equal((await call(env, 'GET', '/api/budgets/10', { cookie: u.hr.cookie })).status, 403, 'الموارد البشرية لا ترى الأرقام');
+  const hrList = await call(env, 'GET', '/api/budgets', { cookie: u.hr.cookie });
+  assert.equal(hrList.body.budgets[0].accountant, 'موظف ب'); assert.equal(hrList.body.budgets[0].sum, undefined);
+
+  const s = await call(env, 'PUT', '/api/budgets/10', { cookie: u.acc.cookie, body: { budget: { ...GOOD, meta: { ...META, total: 999 } }, version: 0 } });
+  assert.equal(s.status, 200);
+  const sub1 = await call(env, 'POST', '/api/budgets/10/submit', { cookie: u.acc.cookie });
+  assert.equal(sub1.status, 400); assert.ok(sub1.body.issues.some((x) => /لا يساوي/.test(x)));
+  assert.equal((await call(env, 'PUT', '/api/budgets/10', { cookie: u.acc.cookie, body: { budget: GOOD, version: 99 } })).status, 409);
+  assert.equal((await call(env, 'PUT', '/api/budgets/10', { cookie: u.acc.cookie, body: { budget: GOOD, version: s.body.version } })).status, 200);
+  assert.equal((await call(env, 'POST', '/api/budgets/10/approve', { cookie: u.fin.cookie })).status, 400, 'قبل الإرسال');
+  assert.equal((await call(env, 'POST', '/api/budgets/10/submit', { cookie: u.acc.cookie })).status, 200);
+  assert.equal((await call(env, 'POST', '/api/budgets/10/approve', { cookie: u.acc.cookie })).status, 403, 'المحاسب لا يعتمد');
+  assert.equal((await call(env, 'POST', '/api/budgets/10/return', { cookie: u.fin.cookie, body: { note: '' } })).status, 400);
+  assert.equal((await call(env, 'POST', '/api/budgets/10/approve', { cookie: u.fin.cookie })).status, 200);
+
+  const lines = await call(env, 'GET', '/api/budgets/lines?project=GIZ', { cookie: u.emp.cookie });
+  assert.deepEqual(lines.body.lines.map((l) => l.code), ['1.1']);
+  assert.equal(lines.body.lines[0].unitCost, undefined, 'بلا مبالغ');
+  assert.equal(lines.body.accountant.name, 'موظف ب');
+  const p = await db.prepare('SELECT start_date, end_date FROM projects WHERE id = 10').first();
+  assert.deepEqual(p, { start_date: '2026-01-01', end_date: '2026-12-31' });
+
+  // تعديل بعد الاعتماد: مسودة جديدة والبنود المعتمدة باقية للطلبات
+  const g1 = await call(env, 'GET', '/api/budgets/10', { cookie: u.acc.cookie });
+  await call(env, 'PUT', '/api/budgets/10', { cookie: u.acc.cookie, body: { budget: { ...GOOD, lines: GOOD.lines.slice(1) }, version: g1.body.version } });
+  const l2 = await call(env, 'GET', '/api/budgets/lines?project=GIZ', { cookie: u.emp.cookie });
+  assert.deepEqual(l2.body.lines.map((l) => l.code), ['1.1']);
+  const log = await call(env, 'GET', '/api/budgets/10/log', { cookie: u.fin.cookie });
+  assert.ok(log.body.log.some((x) => x.action === 'budget.approve'));
+});

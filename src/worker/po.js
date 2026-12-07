@@ -125,7 +125,12 @@ export function registerPoRoutes(add, kit) {
     const canManage = can(user, 'po.config');
     const form = resolved(cfg, await resolvePeople(db, cfg));
     const people = canManage ? (await db.prepare("SELECT id, name, job_title AS title FROM employees WHERE status = 'active' ORDER BY name").all()).results : undefined;
-    return json({ ok: true, canManage, config: canManage ? cfg : form, form, people });
+    // «الموازنات» تظهر في قائمة التطبيق لمن له علاقة بها: المسؤول والمدير العام والموارد البشرية والمالية والتنفيذية ومحاسبو المشاريع
+    const emp = user.employeeId;
+    const budgets = can(user, 'project.manage') || ['admin', 'director'].includes(user.role)
+      || (emp != null && (emp === cfg.signers.financeId || emp === cfg.signers.edId
+        || !!(await db.prepare('SELECT 1 FROM projects WHERE accountant_id = ? LIMIT 1').bind(emp).first())));
+    return json({ ok: true, canManage, budgets, config: canManage ? cfg : form, form, people });
   });
 
   add('PUT', '/api/po/config', async ({ request, db, user }) => {

@@ -44,6 +44,7 @@ import { registerPlanRoutes } from './plans.js';
 import { registerPortalRoutes } from './portal.js';
 import { registerPoRoutes } from './po.js';
 import { registerProjectRoutes, findProject } from './project-registry.js';
+import { registerBudgetRoutes } from './budgets.js';
 import { registerLoginRoutes, resetLoginStatements, DEVICE_COOKIE, clearDeviceCookie } from './login.js';
 
 const MAX_BODY = 64 * 1024;
@@ -112,6 +113,7 @@ registerPlanRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
 registerPortalRoutes(add, { bad, forbidden, readJson, auditStmt, can });
 registerPoRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
 registerProjectRoutes(add, { bad, forbidden, notFound, readJson, auditStmt, can, today: (env) => localDate(tzOf(env), nowOf(env)) });
+registerBudgetRoutes(add, { bad, forbidden, notFound, readJson, auditStmt });
 const { establish } = registerLoginRoutes(add, { bad, readJson, auditStmt });
 
 /** يُرجع Response أو null إن لم يطابق أي مسار. */

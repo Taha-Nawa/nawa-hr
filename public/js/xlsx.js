@@ -38,7 +38,7 @@ async function openZip(buffer) {
     entries.set(name, { method, csize, offset });
     p += 46 + nameLen + extraLen + commentLen;
   }
-  return async (name) => {
+  const readBytes = async (name) => {
     const e = entries.get(name);
     if (!e) return null;
     const lh = e.offset;
@@ -46,8 +46,20 @@ async function openZip(buffer) {
     const raw = bytes.subarray(start, start + e.csize);
     const data = e.method === 0 ? raw : e.method === 8 ? await inflateRaw(raw) : null;
     if (!data) throw new Error('طريقة ضغط غير مدعومة في الملف');
-    return dec.decode(data);
+    return data;
   };
+  const read = async (name) => { const d = await readBytes(name); return d == null ? null : dec.decode(d); };
+  read.names = () => [...entries.keys()];
+  read.bytes = readBytes;
+  return read;
+}
+
+/** كل ملفات الأرشيف بمحتواها: [{ name, data: Uint8Array }] — لتعديل ملف إكسل قائم ثم إعادة ضغطه. */
+export async function unzipAll(buffer) {
+  const read = await openZip(buffer);
+  const out = [];
+  for (const name of read.names()) if (!name.endsWith('/')) out.push({ name, data: await read.bytes(name) });
+  return out;
 }
 
 const parseXml = (text) => new DOMParser().parseFromString(text, 'application/xml');
