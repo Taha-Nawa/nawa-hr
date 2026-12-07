@@ -4,6 +4,7 @@
 import { h, clear, toast, confirmBox, icon } from './dom.js';
 import { get, post, put, del, api } from './api.js';
 import { frame } from './portal.js';
+import { COLS, normFmt, effFmt, textDir, groupsOf, fixSpans, removeItem, shareNote, unshare, balanceNotes, isLong, DEF as FMT_DEF, COMPACT as FMT_COMPACT } from './po-format.js';
 
 const STATUS = { draft: 'مسودة', submitted: 'مقدَّم', approved: 'معتمد', rejected: 'مرفوض' };
 const CUR = [['ILS', 'شيكل ₪'], ['USD', 'دولار $'], ['JOD', 'دينار أردني'], ['EUR', 'يورو €']];
@@ -94,6 +95,7 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     if (!st.items.length) st.items = [{ a: '', u: '', q: '', p: '', n: '', s: 1 }];
     title = order.title || ''; planned = order.plannedDate || ''; version = order.version; canEdit = order.canEdit;
   }
+  st.fmt = normFmt(st.fmt); fixSpans(st.items);
 
   // ---- المعاينة الحيّة (النموذج المعتمد في إطار من نفس الموقع)
   const frameEl = h('iframe', { src: '/po/print.html', class: 'po-preview', title: 'معاينة النموذج المعتمد', tabindex: '-1' });
@@ -106,11 +108,13 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     frameEl.style.transform = `scale(${k})`; frameBox.style.height = `${hgt}px`;
   };
   const ro = new ResizeObserver(fit); ro.observe(frameBox);
-  let previewReady = false, previewT = null;
+  let previewReady = false, previewT = null, outputting = false, outT = null, pages = 0;
+  const pagesLabel = () => (pages ? `الطباعة: ${pages === 1 ? 'صفحة واحدة' : pages === 2 ? 'صفحتان' : `${pages} صفحات`}` : '');
   // صفوف الورقة بقدر الأصناف المدخلة (لا 12 صفاً ثابتاً)؛ للطباعة والتصدير تُحذف الصفوف الفارغة أيضاً
   const filled = (it) => it && (it.a || it.u || it.q || it.p || it.n);
   const asTemplate = (forOutput = false) => {
-    const items = st.items.filter((it) => !forOutput || filled(it)).map((it) => ({ ...it, s: 1 }));
+    let items = st.items.map((it) => ({ ...it, f: it.f ? JSON.parse(JSON.stringify(it.f)) : undefined }));
+    if (forOutput) for (let i = items.length - 1; i >= 0; i--) if (!filled(items[i]) && !(groupsOf(items)[i].a === i && groupsOf(items)[i].s > 1)) items = removeItem(items, i);
     if (!items.length) items.push({ a: '', u: '', q: '', p: '', n: '', s: 1 });
     const sig = [...st.sig];
     sig[S.attach] = st.links.map((l) => l.name || l.url).join('، ');
@@ -118,26 +122,33 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   };
   const pushPreview = () => {
     clearTimeout(previewT);
-    previewT = setTimeout(() => { if (previewReady) frameEl.contentWindow.postMessage({ type: 'po-data', data: asTemplate(), lang: st.lang, config: cfg }, location.origin); }, 350);
+    previewT = setTimeout(() => { if (previewReady && !outputting) frameEl.contentWindow.postMessage({ type: 'po-data', data: asTemplate(), lang: st.lang, config: cfg }, location.origin); }, 350);
   };
   // الطباعة/التصدير: تُرسل الورقة بلا الصفوف الفارغة، ويُطلب الإخراج بعد رسمها، ثم تعود المعاينة كما في المحرّر
+  // بعد انتهاء الإخراج (po-done)؛ وحتى ذلك الحين لا تُحدَّث المعاينة كي لا تتغيّر الورقة أثناء بناء ملف Word
   function output(type) {
-    if (!previewReady) return;
+    if (!previewReady || outputting) return;
     clearTimeout(previewT);
+    outputting = true;
+    if (type === 'po-word') toast('جارٍ تجهيز ملف Word…');
     const once = (e) => {
       if (e.origin !== location.origin || e.source !== frameEl.contentWindow || e.data?.type !== 'po-rendered') return;
       window.removeEventListener('message', once);
       setTimeout(() => {
         frameEl.contentWindow.postMessage({ type }, location.origin);
-        setTimeout(pushPreview, 1500);
+        outT = setTimeout(finish, 60000);
       }, st.lang === 'en' ? 900 : 300);
     };
     window.addEventListener('message', once);
     frameEl.contentWindow.postMessage({ type: 'po-data', data: asTemplate(true), lang: st.lang, config: cfg }, location.origin);
   }
+  function finish() { clearTimeout(outT); if (!outputting) return; outputting = false; pushPreview(); }
   const onMsg = (e) => {
     if (e.origin !== location.origin || e.source !== frameEl.contentWindow) return;
     if (e.data?.type === 'po-ready') { previewReady = true; pushPreview(); }
+    else if (e.data?.type === 'po-done') setTimeout(finish, 300);
+    else if (e.data?.type === 'po-error') toast(e.data.message || 'تعذّر تصدير الملف', 'err');
+    else if (e.data?.type === 'po-pages') { pages = e.data.pages; document.querySelectorAll('.po-fmt-pages').forEach((x) => { x.textContent = pagesLabel(); }); }
   };
   window.addEventListener('message', onMsg);
   const cleanup = () => { window.removeEventListener('message', onMsg); clearInterval(poll); ro.disconnect(); window.removeEventListener('hashchange', cleanup); };
@@ -171,6 +182,7 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
         st = { ...st, ...d, meta: { ...st.meta, ...(d.meta || {}) }, sig: d.sig || st.sig, auto: d.auto || [], links: d.links || [] };
         st.items = (d.items || []).filter((it) => it && (it.a || it.u || it.q || it.p || it.n));
         if (!st.items.length) st.items = [{ a: '', u: '', q: '', p: '', n: '', s: 1 }];
+        st.fmt = normFmt(d.fmt); fixSpans(st.items);
         title = r.order.title || ''; planned = r.order.plannedDate || ''; version = r.order.version;
         draw(); pushPreview();
         if (!force) toast(`حُدّث الطلب بتعديلات ${r.order.updatedBy || 'طرف آخر'}`);
@@ -200,26 +212,188 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   const totalEl = h('b', { class: 'num' });
   function updTotal() { totalEl.textContent = `${money(st.items.reduce((s, it) => s + num(it.q) * num(it.p), 0))} ${CUR_SYM[st.meta.currency] || ''}`; }
 
+  // ---- تنسيق نص الجدول: على العمود كاملاً أو على خانة بعينها، ويُحفظ مع الطلب
+  let selCell = null; // { i, k } آخر خانة نُقر عليها
+  let fmtScope = 'col', fmtCol = 'a';
+  const AL_LBL = { start: 'تلقائي (حسب اتجاه النص)', right: 'محاذاة لليمين', center: 'توسيط', left: 'محاذاة لليسار', justify: 'ضبط' };
+  const DIR_LBL = { auto: 'تلقائي حسب لغة النص', rtl: 'من اليمين إلى اليسار', ltr: 'من اليسار إلى اليمين' };
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  function lines(kind) { // أيقونات المحاذاة والاتجاه بخطوط بسيطة
+    const svg = document.createElementNS(SVGNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 18 14'); svg.setAttribute('width', '18'); svg.setAttribute('height', '14'); svg.setAttribute('aria-hidden', 'true');
+    const W = { start: [14, 10, 14, 8], right: [14, 10, 14, 8], center: [14, 10, 14, 8], left: [14, 10, 14, 8], justify: [16, 16, 16, 10] }[kind] || [14, 14, 14, 14];
+    W.forEach((w, r) => {
+      const x = kind === 'center' ? (18 - w) / 2 : kind === 'left' ? 1 : 17 - w;
+      const el = document.createElementNS(SVGNS, 'rect');
+      el.setAttribute('x', String(x)); el.setAttribute('y', String(1 + r * 3.5)); el.setAttribute('width', String(w)); el.setAttribute('height', '1.6'); el.setAttribute('rx', '0.8'); el.setAttribute('fill', 'currentColor');
+      svg.append(el);
+    });
+    return svg;
+  }
+  const targetFmt = () => (fmtScope === 'cell' && selCell ? effFmt(st.fmt, st.items[selCell.i], selCell.k) : st.fmt[fmtCol]);
+  function setFmt(prop, v) {
+    if (fmtScope === 'cell') {
+      if (!selCell || !st.items[selCell.i]) { toast('انقر أولاً على خانة في جدول الأصناف', 'err'); return; }
+      const it = st.items[selCell.i];
+      it.f = it.f || {}; it.f[selCell.k] = { ...(it.f[selCell.k] || {}), [prop]: v };
+    } else st.fmt[fmtCol][prop] = v;
+    paintFields(); refreshBar(); changed();
+  }
+  function setGlobal(prop, v) { st.fmt = normFmt({ ...st.fmt, [prop]: v }); refreshBar(); changed(); }
+  // يعكس التنسيق على حقول المحرّر نفسها (الاتجاه والمحاذاة) كي يرى الكاتب ما سيُطبع
+  function paintFields() {
+    body.querySelectorAll('.po-items [data-k]').forEach((el) => {
+      const it = st.items[+el.dataset.i]; if (!it) return;
+      const f = effFmt(st.fmt, it, el.dataset.k);
+      el.dir = f.dir === 'auto' ? textDir(el.value, 'rtl') : f.dir;
+      el.style.textAlign = f.al === 'start' ? 'start' : f.al;
+      el.classList.toggle('po-own', !!(it.f && it.f[el.dataset.k] && Object.keys(it.f[el.dataset.k]).length));
+      el.classList.toggle('po-sel', !!selCell && selCell.i === +el.dataset.i && selCell.k === el.dataset.k);
+    });
+  }
+  let refreshBar = () => {};
+  function fmtBar() {
+    if (!canEdit) return null;
+    const btn = (label, title, on, child) => h('button', { type: 'button', class: 'po-fb', title, 'aria-label': title, 'aria-pressed': 'false', onclick: on }, child || label);
+    const scopeCol = btn('العمود', 'تطبيق التنسيق على العمود كاملاً', () => { fmtScope = 'col'; refreshBar(); });
+    const scopeCell = btn('الخانة المحددة', 'تطبيق التنسيق على الخانة التي نقرتَ عليها فقط', () => { fmtScope = 'cell'; refreshBar(); });
+    const colSel = h('select', { 'aria-label': 'العمود' }, Object.entries(COLS).map(([k, t]) => h('option', { value: k }, t)));
+    colSel.addEventListener('change', () => { fmtCol = colSel.value; fmtScope = 'col'; refreshBar(); });
+    const cellInfo = h('span', { class: 'po-fmt-cell muted small' });
+    const clearCell = h('button', { type: 'button', class: 'po-fb', title: 'إزالة تنسيق هذه الخانة لتتبع عمودها', onclick: () => {
+      const it = selCell && st.items[selCell.i]; if (!it?.f) return;
+      delete it.f[selCell.k]; if (!Object.keys(it.f).length) delete it.f; paintFields(); refreshBar(); changed();
+    } }, 'يتبع العمود');
+    const alBtns = ['start', 'right', 'center', 'left', 'justify'].map((a) => {
+      const b = btn('', AL_LBL[a], () => setFmt('al', a), a === 'start' ? h('span', { class: 'po-fb-t' }, 'تلقائي') : lines(a));
+      b.dataset.v = a; return b;
+    });
+    const dirBtns = [['auto', 'تلقائي'], ['rtl', '¶◂'], ['ltr', '▸¶']].map(([d, t]) => { const b = btn(t, DIR_LBL[d], () => setFmt('dir', d)); b.dataset.v = d; return b; });
+    const lh = h('select', { 'aria-label': 'التباعد بين الأسطر', title: 'التباعد بين الأسطر' }, [1, 1.05, 1.15, 1.25, 1.35, 1.5].map((v) => h('option', { value: v }, v.toFixed(2))));
+    lh.addEventListener('change', () => setGlobal('lh', +lh.value));
+    const fsOut = h('b', { class: 'po-fb-v' });
+    const fsDn = btn('−', 'تصغير خط الجدول', () => setGlobal('fs', st.fmt.fs - 5));
+    const fsUp = btn('+', 'تكبير خط الجدول', () => setGlobal('fs', st.fmt.fs + 5));
+    // المزيد: بقية أداة «تنسيق النص» في النموذج المعتمد
+    const range = (label, prop, min, max, step, unit) => {
+      const out = h('b', { class: 'po-fb-v' });
+      const r = h('input', { type: 'range', min, max, step, 'aria-label': label });
+      r.addEventListener('input', () => { out.textContent = `${r.value}${unit}`; });
+      r.addEventListener('change', () => setGlobal(prop, +r.value));
+      return { el: h('label', { class: 'po-fmt-r' }, h('span', null, label), r, out), sync: () => { r.value = st.fmt[prop]; out.textContent = `${st.fmt[prop]}${unit}`; } };
+    };
+    const padR = range('المسافة داخل الخانة (أعلى/أسفل)', 'pad', 0, 3, 0.1, ' مم');
+    const nwR = range('عرض عمود الملاحظات', 'nw', 24, 90, 2, ' مم');
+    const split = h('select', { 'aria-label': 'انقسام الصف بين صفحتين' }, [[1, 'ذكي: الصف القصير ينتقل كاملاً والطويل فقط ينقسم'], [0, 'لا ينقسم الصف أبداً']].map(([v, t]) => h('option', { value: v }, t)));
+    split.addEventListener('change', () => setGlobal('split', +split.value));
+    const more = h('details', { class: 'po-fmt-more' }, h('summary', null, 'المزيد'),
+      h('div', { class: 'po-fmt-grid' }, padR.el, nwR.el,
+        h('div', { class: 'po-fmt-r' }, h('span', null, 'الصف الطويل عند الطباعة'), split),
+        h('div', { class: 'po-fmt-acts' },
+          h('button', { type: 'button', class: 'pt-btn ghost', title: 'يوزّع العرض بين عمودي الصنف والملاحظات حسب طول النص', onclick: () => { const nw = balanceNotes(st.items); setGlobal('nw', nw); toast(`عرض الملاحظات: ${nw} مم`); } }, 'موازنة الأعمدة'),
+          h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { st.fmt = normFmt({ ...st.fmt, ...FMT_COMPACT }); refreshBar(); changed(); } }, 'ضغط لتقليل الصفحات'),
+          h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { st.fmt = normFmt({ a: st.fmt.a, u: st.fmt.u, n: st.fmt.n, ...FMT_DEF }); refreshBar(); changed(); } }, 'الافتراضي'))));
+    refreshBar = () => {
+      const f = targetFmt();
+      scopeCol.setAttribute('aria-pressed', String(fmtScope === 'col')); scopeCell.setAttribute('aria-pressed', String(fmtScope === 'cell'));
+      colSel.value = fmtCol; colSel.disabled = fmtScope === 'cell';
+      const it = selCell && st.items[selCell.i];
+      cellInfo.textContent = fmtScope === 'cell' ? (it ? `${COLS[selCell.k]} — الصنف ${selCell.i + 1}` : 'انقر خانة في الجدول') : '';
+      clearCell.hidden = !(fmtScope === 'cell' && it?.f?.[selCell.k]);
+      alBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === f.al)));
+      dirBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === f.dir)));
+      lh.value = String(st.fmt.lh); fsOut.textContent = `${st.fmt.fs}%`; padR.sync(); nwR.sync(); split.value = String(st.fmt.split);
+      paintFields();
+    };
+    return h('div', { class: 'po-fmt', role: 'toolbar', 'aria-label': 'تنسيق نص الجدول' },
+      h('div', { class: 'po-fmt-g' }, h('span', { class: 'po-fmt-l' }, 'تطبيق على'), scopeCol, colSel, scopeCell, cellInfo, clearCell),
+      h('div', { class: 'po-fmt-g' }, h('span', { class: 'po-fmt-l' }, 'المحاذاة'), ...alBtns),
+      h('div', { class: 'po-fmt-g' }, h('span', { class: 'po-fmt-l' }, 'الاتجاه'), ...dirBtns),
+      h('div', { class: 'po-fmt-g' }, h('span', { class: 'po-fmt-l' }, 'التباعد'), lh, h('span', { class: 'po-fmt-l' }, 'الخط'), fsDn, fsOut, fsUp),
+      h('div', { class: 'po-fmt-g' }, more, h('span', { class: 'po-fmt-pages muted small' }, pagesLabel())));
+  }
+
+  // ---- الملاحظة المشتركة: ملاحظة واحدة تمتد على عدة أصناف متجاورة (خانة مدموجة في الورقة)
+  let sharing = null; // رقم الصنف الذي تُختار له الأصناف
+  function sharePanel(i, cols) {
+    const g = groupsOf(st.items);
+    const picks = st.items.map((it, j) => {
+      if (j === i) return null;
+      const cb = h('input', { type: 'checkbox', value: j, checked: g[j].a === g[i].a && g[i].s > 1 });
+      return h('label', { class: 'po-share-it' }, cb, h('b', null, `${j + 1}.`), ` ${String(it.a || '(بلا اسم)').slice(0, 60)}`);
+    }).filter(Boolean);
+    const apply = async () => {
+      const chosen = [...panelRow.querySelectorAll('input:checked')].map((x) => +x.value);
+      if (!chosen.length) { toast('اختر صنفاً واحداً على الأقل', 'err'); return; }
+      const all = [i, ...chosen].sort((x, y) => x - y);
+      if (all[all.length - 1] - all[0] !== all.length - 1
+        && !(await confirmBox('الملاحظة المشتركة تُكتب في خانة واحدة ممتدة، فيجب أن تكون الأصناف متجاورة. سأنقل الأصناف المحددة لتصبح متتالية بدءاً من موضع أولها، مع الحفاظ على ترتيبها. متابعة؟', 'نقل ودمج'))) return;
+      const r = shareNote(st.items, i, chosen);
+      sharing = null; selCell = null; draw(); changed();
+      toast(r.moved ? 'نُقلت الأصناف ودُمجت ملاحظتها' : 'صارت الملاحظة مشتركة');
+    };
+    const panelRow = h('tr', { class: 'po-share' }, h('td', { colspan: cols },
+      h('div', { class: 'po-share-box' },
+        h('p', null, h('b', null, `ملاحظة الصنف ${i + 1} تنطبق أيضاً على:`), h('span', { class: 'muted small' }, ' تظهر في الورقة خانةً واحدة ممتدة بجانب الأصناف المختارة.')),
+        picks.length ? h('div', { class: 'po-share-list' }, picks) : h('p', { class: 'muted small' }, 'أضف أصنافاً أخرى أولاً.'),
+        h('div', { class: 'po-share-acts' },
+          h('button', { type: 'button', class: 'pt-btn', onclick: apply }, 'تطبيق'),
+          h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { sharing = null; draw(); } }, 'إلغاء')))));
+    return panelRow;
+  }
+
+  const growTa = (el) => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 3}px`; };
   function itemsTable() {
     const tb = h('tbody');
+    const groups = groupsOf(st.items);
+    const longOnes = [];
     const row = (it, i) => {
+      const g = groups[i];
       const cell = (k, opts = {}) => {
-        const el = h('input', { value: it[k] || '', inputmode: opts.num ? 'decimal' : null, dir: opts.num ? 'ltr' : null, readonly: !canEdit, 'aria-label': opts.label, placeholder: opts.ph || '' });
-        el.addEventListener('input', () => { it[k] = el.value; if (opts.num) { lineT.textContent = money(num(it.q) * num(it.p)); updTotal(); } changed(); });
-        return h('td', { class: opts.num ? 'n' : null }, el);
+        const area = !opts.num && k !== 'u';
+        const el = h(area ? 'textarea' : 'input', { value: it[k] || '', rows: area ? 1 : null, inputmode: opts.num ? 'decimal' : null, dir: opts.num ? 'ltr' : null, readonly: !canEdit, 'aria-label': `${opts.label} — الصنف ${i + 1}`, placeholder: opts.ph || '' });
+        if (area) el.value = it[k] || '';
+        if (!opts.num) { el.dataset.k = k; el.dataset.i = i; }
+        el.addEventListener('focus', () => { if (!opts.num) { selCell = { i, k }; refreshBar(); } });
+        el.addEventListener('input', () => {
+          it[k] = el.value;
+          if (area) growTa(el);
+          if (opts.num) { lineT.textContent = money(num(it.q) * num(it.p)); updTotal(); } else paintFields();
+          changed();
+        });
+        if (area) requestAnimationFrame(() => growTa(el));
+        return h('td', { class: opts.num ? 'n' : k === 'u' ? 'u' : k === 'a' ? 'a' : 'nn' }, el);
       };
       const lineT = h('td', { class: 'num t' }, money(num(it.q) * num(it.p)));
-      return h('tr', null, h('td', { class: 'num i' }, i + 1),
+      if (isLong(it)) longOnes.push(i + 1);
+      let notes;
+      if (g.a !== i) {
+        notes = h('td', { class: 'po-covered' }, h('span', { class: 'po-chip' }, `ضمن ملاحظة الصنف ${g.a + 1}`));
+      } else {
+        notes = cell('n', { label: 'ملاحظات' });
+        if (canEdit && st.items.length > 1) {
+          notes.append(h('div', { class: 'po-note-acts' },
+            g.s > 1 ? h('span', { class: 'po-chip' }, `مشتركة مع ${g.s - 1}`) : null,
+            h('button', { type: 'button', class: 'po-link', onclick: () => { sharing = sharing === i ? null : i; draw(); } }, g.s > 1 ? 'تعديل الأصناف' : 'مشتركة مع أصناف أخرى'),
+            g.s > 1 ? h('button', { type: 'button', class: 'po-link', onclick: () => { unshare(st.items, i); draw(); changed(); } }, 'فكّ') : null));
+        }
+      }
+      const tr = h('tr', null, h('td', { class: 'num i' }, i + 1),
         cell('a', { label: 'الصنف / الخدمة', ph: 'الصنف أو الخدمة' }), cell('u', { label: 'الوحدة', ph: 'قطعة' }),
-        cell('q', { num: true, label: 'الكمية' }), cell('p', { num: true, label: 'سعر الوحدة' }), lineT, cell('n', { label: 'ملاحظات' }),
-        h('td', null, canEdit ? h('button', { type: 'button', class: 'po-x', 'aria-label': `حذف الصنف ${i + 1}`, onclick: () => { st.items.splice(i, 1); if (!st.items.length) st.items.push({ a: '', u: '', q: '', p: '', n: '', s: 1 }); draw(); changed(); } }, '×') : null));
+        cell('q', { num: true, label: 'الكمية' }), cell('p', { num: true, label: 'سعر الوحدة' }), lineT, notes,
+        h('td', null, canEdit ? h('button', { type: 'button', class: 'po-x', 'aria-label': `حذف الصنف ${i + 1}`, onclick: () => { removeItem(st.items, i); if (!st.items.length) st.items.push({ a: '', u: '', q: '', p: '', n: '', s: 1 }); selCell = null; sharing = null; draw(); changed(); } }, '×') : null));
+      tb.append(tr);
+      if (sharing === i) tb.append(sharePanel(i, 8));
     };
-    st.items.forEach((it, i) => tb.append(row(it, i)));
+    st.items.forEach(row);
     updTotal();
-    return h('div', { class: 'po-wrap' }, h('table', { class: 'po-items' },
+    const wrap = h('div', null, fmtBar(), h('div', { class: 'po-wrap' }, h('table', { class: 'po-items' },
       h('thead', null, h('tr', null, ['#', 'الصنف / الخدمة', 'الوحدة', 'الكمية', 'سعر الوحدة', 'الإجمالي', 'ملاحظات', ''].map((t) => h('th', null, t)))), tb,
-      h('tfoot', null, h('tr', null, h('td', { colspan: 5 }, canEdit ? h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { st.items.push({ a: '', u: '', q: '', p: '', n: '', s: 1 }); draw(); changed(); body.querySelector('.po-items tbody tr:last-child input')?.focus(); } }, icon('plus'), 'إضافة صنف') : null),
-        h('td', { colspan: 3, class: 'po-total' }, 'المجموع: ', totalEl)))));
+      h('tfoot', null, h('tr', null, h('td', { colspan: 5 }, canEdit ? h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => { st.items.push({ a: '', u: '', q: '', p: '', n: '', s: 1 }); draw(); changed(); body.querySelector('.po-items tbody tr:last-child textarea')?.focus(); } }, icon('plus'), 'إضافة صنف') : null),
+        h('td', { colspan: 3, class: 'po-total' }, 'المجموع: ', totalEl))))),
+      longOnes.length ? h('p', { class: 'po-hint' }, `الوصف طويل في الصنف ${longOnes.join('، ')}: يُفضَّل اسم مختصر للصنف، والمواصفات التفصيلية في رابط مرفق (عرض سعر أو مواصفات) — الطلب يبقى صالحاً كما هو.`) : null);
+    requestAnimationFrame(() => refreshBar());
+    return wrap;
   }
 
   function linksBox() {

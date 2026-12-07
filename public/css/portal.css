@@ -179,6 +179,44 @@ button.pt-btn.ghost { border: 1.5px solid var(--p-line); }
 .pt input.po-auto, .pt textarea.po-auto { background: #eef7ee; border-color: #9cc89c; }
 .pt.dark input.po-auto, .pt.dark textarea.po-auto { background: #16301a; border-color: #2f6b3a; }
 .po-chip { font-size: 0.72rem; font-weight: 700; color: #1f7a44; background: #e6f4e7; border-radius: 999px; padding: 0 8px; }
+.pt .po-items textarea { font: 15px var(--f-body); color: var(--p-ink); background: var(--p-field); border: 1.5px solid var(--p-fline); border-radius: 10px; padding: 8px 11px; min-height: 40px; width: 100%; resize: none; overflow: hidden; line-height: 1.45; display: block; }
+.pt .po-items textarea:focus { outline: none; border-color: var(--p-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-accent) 18%, transparent); }
+.pt .po-items textarea[readonly] { background: var(--p-tint); }
+.pt .po-items .po-sel { border-color: var(--p-accent); }
+.pt .po-items .po-own { border-style: dashed; }
+.po-items td { vertical-align: top; }
+.po-items td.u { width: 92px; }
+.po-items td.a { min-width: 240px; width: 38%; } .po-items td.nn { min-width: 170px; width: 22%; }
+.po-items { min-width: 860px !important; }
+.po-covered { vertical-align: middle !important; color: var(--p-mut); }
+.po-note-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; font-size: 0.8rem; }
+.po-link { border: 0; background: none; color: var(--p-accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; }
+.po-link:hover { text-decoration: underline; }
+.po-share td { border-bottom: 0 !important; }
+.po-share-box { background: var(--p-cream); border: 1px solid var(--p-line); border-radius: 12px; padding: 10px 12px; }
+.po-share-box p { margin: 0 0 8px; }
+.po-share-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 6px 14px; max-height: 220px; overflow: auto; }
+.po-share-it { display: flex; gap: 6px; align-items: baseline; cursor: pointer; overflow-wrap: anywhere; }
+.po-share-acts { display: flex; gap: 8px; margin-top: 10px; }
+.po-hint { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: #fff7e6; color: #7a4a00; font-size: 0.88rem; }
+.pt.dark .po-hint { background: #33270f; color: #f3c879; }
+.po-fmt { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--p-line); border-radius: 12px; background: var(--p-cream); }
+.po-fmt-g { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.po-fmt-l { font-size: 0.78rem; color: var(--p-mut); margin-inline-end: 2px; }
+.po-fb { min-width: 32px; height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--p-line); background: var(--p-field, #fff); color: var(--p-ink); cursor: pointer; font: 600 0.82rem var(--f-body); display: inline-flex; align-items: center; justify-content: center; }
+.po-fb:hover { border-color: var(--p-accent); }
+.po-fb[aria-pressed="true"] { background: var(--p-accent); border-color: var(--p-accent); color: #fff; }
+.po-fb-v { min-width: 44px; text-align: center; font-size: 0.85rem; }
+.po-fmt select { height: 32px; border-radius: 8px; border: 1px solid var(--p-line); background: var(--p-field, #fff); color: var(--p-ink); font: 0.82rem var(--f-body); padding: 0 6px; }
+.po-fmt select:disabled { opacity: 0.55; }
+.po-fmt-cell { font-size: 0.8rem; }
+.po-fmt-more summary { cursor: pointer; font-weight: 700; font-size: 0.85rem; color: var(--p-accent); }
+.po-fmt-more[open] { flex-basis: 100%; }
+.po-fmt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px 16px; margin-top: 8px; }
+.po-fmt-r { display: flex; flex-direction: column; gap: 3px; font-size: 0.82rem; }
+.po-fmt-r input[type=range] { accent-color: var(--p-accent); }
+.po-fmt-acts { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; }
+.po-fmt-pages { margin-inline-start: auto; }
 .po-items { width: 100%; border-collapse: collapse; min-width: 640px; }
 .po-items th { font-size: 0.82rem; color: var(--p-mut); text-align: start; padding: 6px; border-bottom: 1px solid var(--p-line); }
 .po-items td { padding: 4px; border-bottom: 1px dashed var(--p-line); }
