@@ -21,6 +21,10 @@ export async function renderBudgetList(root, me, { onSignOut }) {
   try { r = await get('/api/budgets'); } catch (e) { clear(main).append(h('div', { class: 'notice notice-err' }, e.message)); return; }
   if (r.manage) { try { acc = (await get('/api/budgets/accountants')).accountants; } catch { acc = []; } }
   main = frame(root, me, { title: 'موازنات المشاريع', onSignOut, links: links('budgets', me.role === 'admin', true) });
+  if (r.imported?.added) toast(`نُقل ${r.imported.added} بنداً سابقاً إلى مسودات ${r.imported.projects} مشروعاً للمراجعة`);
+  const histBtn = (r.manage || r.approver) ? h('button', { type: 'button', class: 'pt-btn ghost', title: 'من قوائم إعدادات طلب الشراء القديمة ومن «بند الصرف» في طلبات الشراء السابقة — لا يكرر ما نُقل', onclick: async () => {
+    try { const x = await post('/api/budgets/import-history'); toast(x.added ? `أُضيف ${x.added} بنداً لـ${x.projects} مشروعاً` : 'لا بنود سابقة جديدة'); if (x.added) renderBudgetList(root, me, { onSignOut }); } catch (e) { toast(e.message, 'err'); }
+  } }, 'نقل البنود السابقة') : null;
 
   const card = (b) => {
     const seen = b.sum !== undefined;
@@ -46,6 +50,7 @@ export async function renderBudgetList(root, me, { onSignOut }) {
   const rest = r.budgets.filter((b) => !mine.includes(b) && !waiting.includes(b));
   const grid = (list) => h('div', { class: 'bd-grid' }, list.map(card));
   clear(main).append(
+    histBtn ? h('div', { class: 'po-actions' }, histBtn) : null,
     waiting.length ? h('section', { class: 'pt-panel cat-fin' }, h('h2', null, star(), 'بانتظار اعتمادك', h('small', null, waiting.length)), grid(waiting)) : null,
     mine.length ? h('section', { class: 'pt-panel cat-proj' }, h('h2', null, star(), 'موازنات مشاريعي', h('small', null, mine.length)), grid(mine)) : null,
     rest.length ? h('section', { class: 'pt-panel cat-hr' }, h('h2', null, star(), r.manage && !r.viewer ? 'محاسبو المشاريع' : 'كل المشاريع', h('small', null, rest.length)),

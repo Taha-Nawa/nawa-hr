@@ -63,7 +63,12 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   // مشاريع الموظف فقط (من توزيع المشاريع في نظام الشؤون الإدارية)؛ من لا توزيع له يرى كل المشاريع
   const funders = (pre.prefill.funders || []).map((x) => x.toLowerCase());
   const mine = cfg.projects.filter((x) => { const d = x.donor.toLowerCase(); return d && funders.some((y) => d.includes(y) || y.includes(d)); });
-  const myProjects = mine.length ? mine : cfg.projects;
+  const legacy = mine.length ? mine : cfg.projects;
+  // سجل المشاريع أولاً (الاسم العربي إن وُجد، والممول والمحاسب من السجل)، ثم ما في القوائم القديمة ولم يقابله مشروع
+  const reg0 = (pre.prefill.projects || []).map((p) => ({ name: p.nameAr || p.name, code: p.name, donor: p.donor || '', budgets: [], accountant: p.accountant ? { name: p.accountant, nameEn: p.accountantEn || '' } : {} }));
+  const seen0 = new Set(reg0.flatMap((p) => [p.name, p.code].map((x) => String(x).trim().toLowerCase())));
+  const myProjects = [...reg0, ...legacy.filter((p) => !seen0.has(p.name.trim().toLowerCase()))];
+  for (const p of myProjects) { const old = legacy.find((x) => x.name.trim().toLowerCase() === String(p.code || '').toLowerCase() || x.name.trim() === p.name); if (old && !p.budgets.length) p.budgets = old.budgets; }
   main = frame(root, me, { title: 'طلب شراء / خدمة', onSignOut, links: links(isNew ? 'new' : '', cfgR.canManage, cfgR.budgets) });
 
   // الحالة: نفس صيغة بيانات النموذج المعتمد (meta/addr/items/sig) كي تولّد المعاينة والطباعة منها مباشرة
@@ -80,7 +85,8 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     if (p.manager) { setA(`sig:${S.mgrTitle}`, p.manager.title, (v) => { st.sig[S.mgrTitle] = v; }); setA(`sig:${S.mgrName}`, p.manager.name, (v) => { st.sig[S.mgrName] = v; }); }
     setA(`sig:${S.finTitle}`, cfg.signers.financeTitle, (v) => { st.sig[S.finTitle] = v; });
     setA(`sig:${S.finName}`, cfg.signers.financeName, (v) => { st.sig[S.finName] = v; });
-    const hits = mine;
+    // مشروع واحد للموظف في سجل المشاريع (أو في القوائم القديمة) يُختار تلقائياً مع ممولّه ومحاسبه
+    const hits = p.projectsMine ? reg0 : mine;
     if (hits.length === 1) {
       setA('meta:project', hits[0].name, (v) => { st.meta.project = v; });
       setA('meta:donor', hits[0].donor, (v) => { st.meta.donor = v; });
@@ -236,7 +242,7 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
     const hint = document.getElementById('poBudgetHint');
     if (hint) hint.textContent = reg.lines.length ? `من الموازنة المعتمدة للمشروع (${reg.lines.length} بنداً)` : '';
   }
-  const projectOf = () => cfg.projects.find((p) => p.name.trim() === st.meta.project.trim());
+  const projectOf = () => { const n = st.meta.project.trim(); return myProjects.find((p) => p.name.trim() === n || (p.code && p.code === n)) || cfg.projects.find((p) => p.name.trim() === n); };
 
   const body = h('div', { class: 'po-form' });
   const totalEl = h('b', { class: 'num' });

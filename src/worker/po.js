@@ -151,6 +151,13 @@ export function registerPoRoutes(add, kit) {
     const out = { name: '', nameEn: '', title: '', titleEn: '', center: '', centerEn: '', manager: null, funders: [], centers: [] };
     // المراكز من الهيكلية (جدول المراكز) لا من قائمة منفصلة
     out.centers = (await db.prepare('SELECT name FROM centers WHERE active = 1 ORDER BY name').all()).results.map((r) => r.name);
+    // مشاريع الطلب من سجل المشاريع الموحّد: مشاريع الموظف النافذة اليوم (من توزيع المشاريع)، ومن لا توزيع له يرى المشاريع الفعّالة كلها.
+    // مع كل مشروع ممولُه ومحاسبُه من السجل (المحاسب يُسند في «موازنات المشاريع»).
+    const today0 = localDate(tzOf(env), nowOf(env));
+    const PSQL = `SELECT p.id, p.name, p.name_ar AS nameAr, p.donor, a.name AS accountant, a.name_en AS accountantEn FROM projects p LEFT JOIN employees a ON a.id = p.accountant_id`;
+    const regMine = user.employeeId == null ? [] : (await db.prepare(`${PSQL} WHERE p.id IN (SELECT project_id FROM employee_projects WHERE employee_id = ? AND ? BETWEEN from_date AND to_date) ORDER BY p.name`).bind(user.employeeId, today0).all()).results;
+    out.projects = regMine.length ? regMine : (await db.prepare(`${PSQL} WHERE p.status = 'active' ORDER BY p.name`).all()).results;
+    out.projectsMine = regMine.length > 0;
     if (user.employeeId == null) return json({ ok: true, prefill: out });
     const e = await db.prepare(`SELECT e.name, e.name_en, e.job_title, e.job_title_en, e.manager_id, c.name AS center, c.name_en AS center_en
       FROM employees e LEFT JOIN centers c ON c.id = e.center_id WHERE e.id = ?`).bind(user.employeeId).first();

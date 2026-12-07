@@ -14,6 +14,69 @@ import { findProject } from './project-registry.js';
 import { normalizeBudget, totals, issues, poLines, isFinanceDept } from '../../public/js/budget-lib.js';
 
 const EMPTY = { meta: {}, sections: [], lines: [] };
+const HIST_KEY = 'budgets_history_v1';
+const bare = (t) => String(t || '').replace(/^\s*[\d٠-٩]+(?:[.\-][\d٠-٩]+)*\s*[-–—:]?\s*/, '').replace(/\s+/g, ' ').trim();
+const norm = (t) => bare(t).toLowerCase();
+
+/**
+ * بنود الصرف السابقة لكل مشروع كبنود منفصلة في مسودة موازنته: من قوائم إعدادات طلب الشراء القديمة، ومن «بند الصرف»
+ * المكتوب في طلبات الشراء السابقة. يُضاف ما ليس موجوداً فقط (بالاسم)، في قسم «للمراجعة»، ولا تُمسّ موازنة مرسلة أو معتمدة.
+ */
+export async function importHistory(db, actor = 'system') {
+  const cfg = await loadConfig(db);
+  const want = new Map(); // projectId → Set(names)
+  const addName = (pid, name, source) => {
+    const b = bare(name);
+    if (!b) return;
+    if (!want.has(pid)) want.set(pid, new Map());
+    const m = want.get(pid);
+    if (!m.has(b.toLowerCase())) m.set(b.toLowerCase(), { name: b, source });
+  };
+  for (const cp of cfg.projects) {
+    const p = await findProject(db, cp.name);
+    if (p) for (const n of cp.budgets) addName(p.id, n, 'قوائم الإعدادات السابقة');
+  }
+  const pos = (await db.prepare("SELECT project, json_extract(data, '$.meta.project') AS mp, json_extract(data, '$.meta.budget') AS bl FROM purchase_orders WHERE json_valid(data)").all()).results;
+  const cache = new Map();
+  for (const o of pos) {
+    const name = String(o.mp || o.project || '').trim();
+    if (!name || !String(o.bl || '').trim()) continue;
+    if (!cache.has(name)) cache.set(name, await findProject(db, name));
+    const p = cache.get(name);
+    if (p) for (const n of String(o.bl).split(/\n|،\s*(?=\S)/)) addName(p.id, n, 'طلبات الشراء السابقة');
+  }
+  let added = 0, projects = 0, skipped = 0;
+  const stmts = [];
+  for (const [pid, names] of want) {
+    const r = await db.prepare('SELECT p.name, p.name_ar, p.donor, b.status, b.draft FROM projects p LEFT JOIN project_budgets b ON b.project_id = p.id WHERE p.id = ?').bind(pid).first();
+    if (!r) continue;
+    if (r.status === 'submitted' || r.status === 'approved') { skipped++; continue; }
+    const d = r.status ? parse(r.draft) : { ...EMPTY, meta: { nameAr: r.name_ar || r.name, donor: r.donor || '' } };
+    d.sections = Array.isArray(d.sections) ? d.sections : []; d.lines = Array.isArray(d.lines) ? d.lines : [];
+    const have = new Set(d.lines.map((l) => norm(l.name)));
+    const fresh = [...names.values()].filter((x) => !have.has(x.name.toLowerCase()));
+    if (!fresh.length) continue;
+    let sec = d.sections.find((x) => /للمراجعة/.test(x.name || ''));
+    if (!sec) {
+      const next = Math.max(0, ...d.sections.map((x) => parseInt(x.code, 10)).filter(Number.isFinite)) + 1;
+      sec = { code: String(next), name: 'بنود منقولة من القوائم وطلبات الشراء السابقة — للمراجعة', nameEn: '' };
+      d.sections.push(sec);
+    }
+    let n = Math.max(0, ...d.lines.filter((l) => l.section === sec.code).map((l) => parseInt(String(l.code).split('.').pop(), 10)).filter(Number.isFinite));
+    for (const x of fresh) {
+      d.lines.push({ code: `${sec.code}.${++n}`, section: sec.code, name: x.name, nameEn: '', kind: '', po: true, unit: '', qty: null, months: null, unitCost: null, share: null, center: '', closed: false, notes: `منقول من ${x.source}` });
+    }
+    added += fresh.length; projects++;
+    const data = JSON.stringify(d);
+    stmts.push(r.status
+      ? db.prepare("UPDATE project_budgets SET draft = ?, version = version + 1, updated_at = datetime('now'), updated_by = ? WHERE project_id = ?").bind(data, actor, pid)
+      : db.prepare('INSERT INTO project_budgets (project_id, draft, updated_by) VALUES (?, ?, ?)').bind(Number(pid), data, actor));
+    stmts.push(db.prepare("INSERT INTO audit_log (actor, action, entity, entity_id, detail) VALUES (?, 'budget.history', 'project', ?, ?)").bind(actor, String(pid), JSON.stringify({ added: fresh.length })));
+  }
+  stmts.push(db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')").bind(HIST_KEY, JSON.stringify({ at: new Date().toISOString(), added, projects })));
+  await db.batch(stmts);
+  return { added, projects, skipped };
+}
 const parse = (s) => { try { const v = JSON.parse(s || '{}'); return { ...EMPTY, ...v }; } catch { return { ...EMPTY }; } };
 
 async function access(db, user) {
@@ -59,8 +122,17 @@ export function registerBudgetRoutes(add, kit) {
     return json({ ok: true });
   });
 
+  // نقل البنود السابقة: يجري تلقائياً مرة واحدة عند أول فتح للقائمة من المسؤول أو المالية، ويمكن إعادته يدوياً (لا يكرر ما نُقل)
+  add('POST', '/api/budgets/import-history', async ({ db, user }) => {
+    const a = await access(db, user);
+    if (!a.approver && !a.manage) return forbidden();
+    return json({ ok: true, ...(await importHistory(db, user.email)) });
+  });
+
   add('GET', '/api/budgets', async ({ db, user }) => {
     const a = await access(db, user);
+    let imported = null;
+    if ((a.approver || a.manage) && !(await db.prepare('SELECT 1 FROM settings WHERE key = ?').bind(HIST_KEY).first())) imported = await importHistory(db, user.email);
     const rows = (await db.prepare(`SELECT p.id, p.name, p.name_ar, p.donor, p.status AS projectStatus, p.accountant_id, e.name AS accountant,
         b.status, b.draft, b.approved, b.updated_at, b.updated_by, b.approved_at
       FROM projects p LEFT JOIN employees e ON e.id = p.accountant_id LEFT JOIN project_budgets b ON b.project_id = p.id ORDER BY p.status, p.name`).all()).results;
@@ -76,7 +148,7 @@ export function registerBudgetRoutes(add, kit) {
       if (rt.see) { const t = totals(d); Object.assign(out, { sum: t.sum, total: d.meta.total ?? null, diff: t.diff, currency: d.meta.currency || '' }); }
       return out;
     }).filter(Boolean);
-    return json({ ok: true, budgets: list, approver: a.approver, viewer: a.viewer, manage: a.manage, accountant: list.some((x) => x.mine) });
+    return json({ ok: true, budgets: list, approver: a.approver, viewer: a.viewer, manage: a.manage, accountant: list.some((x) => x.mine), imported });
   });
 
   // بنود الصرف المعتمدة لطلب الشراء (أسماء بلا مبالغ) ومحاسب المشروع — لأي مستخدم مسجّل

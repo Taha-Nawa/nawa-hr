@@ -117,3 +117,21 @@ test('الترحيل 0042: بنود القوائم السابقة تصير مس�
   assert.equal(p11.a, null, 'موظف خارج المالية لا يُنقل محاسباً');
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM project_budgets').first()).n, 2);
 });
+
+test('نقل البنود السابقة من القوائم وطلبات الشراء كبنود منفصلة لكل مشروع، ومحاسب المشروع في تعبئة الطلب', async () => {
+  const { db, env, u } = await world();
+  await db.prepare("UPDATE settings SET value = ? WHERE key = 'po_config'").bind(JSON.stringify({ centers: [], projects: [{ name: 'GIZ', donor: 'د', budgets: ['قرطاسية'] }], signers: { financeId: 4 } })).run();
+  await db.prepare("UPDATE projects SET accountant_id = 3, name_ar = 'أصوات الصمود' WHERE id = 10").run();
+  await db.prepare("INSERT INTO employee_projects (employee_id, funder, project_id, share, from_date, to_date) VALUES (2, 'GIZ', 10, 1, '2020-01-01', '2099-12-31')").run();
+  const mk = (project, budget) => call(env, 'POST', '/api/po', { cookie: u.emp.cookie, body: { data: { meta: { project, budget }, items: [], sig: [] } } });
+  await mk('أصوات الصمود', 'مواصلات'); await mk('GIZ', '1.1 قرطاسية'); await mk('GIZ', 'ضيافة'); await mk('مجهول', 'س');
+  const l = await call(env, 'GET', '/api/budgets', { cookie: u.fin.cookie });
+  assert.equal(l.status, 200, JSON.stringify(l.body)); assert.equal(l.body.imported.added, 3);
+  const g = await call(env, 'GET', '/api/budgets/10', { cookie: u.acc.cookie });
+  assert.deepEqual(g.body.budget.lines.map((x) => x.name).sort(), ['ضيافة', 'قرطاسية', 'مواصلات']);
+  const again = await call(env, 'POST', '/api/budgets/import-history', { cookie: u.fin.cookie });
+  assert.equal(again.body.added, 0, 'لا تكرار');
+  const pre = await call(env, 'GET', '/api/po/prefill', { cookie: u.emp.cookie });
+  assert.equal(pre.body.prefill.projectsMine, true);
+  assert.deepEqual(pre.body.prefill.projects.map((p) => [p.nameAr, p.accountant]), [['أصوات الصمود', 'موظف ب']]);
+});
