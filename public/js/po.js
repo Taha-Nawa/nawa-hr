@@ -1,12 +1,12 @@
 // «طلب شراء / خدمة» داخل بوابة النوى الرقمية: حقول منظمة بدل الورقة، والنموذج المعتمد يُولَّد منها تلقائياً (معاينة حيّة وطباعة وWord).
 // كل طلب يُحفظ ببياناته (المشروع، البند، الأصناف، المبالغ) فتُبنى عليه لاحقاً لوحة المالية وحدود البنود.
 // المرفقات روابط فقط (Drive/OneDrive...) ولا تُرفع ملفات إلى الخادم.
-import { h, clear, toast, confirmBox, icon } from './dom.js';
+import { h, clear, toast, confirmBox, icon, dialog } from './dom.js';
 import { get, post, put, del, api } from './api.js';
 import { frame } from './portal.js';
 import { COLS, normFmt, effFmt, textDir, groupsOf, fixSpans, removeItem, shareNote, unshare, balanceNotes, isLong, DEF as FMT_DEF, COMPACT as FMT_COMPACT } from './po-format.js';
 
-const STATUS = { draft: 'مسودة', submitted: 'مقدَّم', approved: 'معتمد', rejected: 'مرفوض' };
+const STATUS = { draft: 'مسودة', submitted: 'بانتظار الاعتماد', approved: 'معتمد', rejected: 'مرفوض' };
 const CUR = [['ILS', 'شيكل ₪'], ['USD', 'دولار $'], ['JOD', 'دينار أردني'], ['EUR', 'يورو €']];
 const CUR_SYM = { ILS: '₪', USD: '$', JOD: 'د.أ', EUR: '€' };
 const SIG_LEN = 14;
@@ -33,23 +33,44 @@ export async function renderPoList(root, me, { onSignOut }) {
   try { [r, c] = await Promise.all([get('/api/po'), get('/api/po/config')]); } catch (e) { clear(main).append(h('div', { class: 'notice notice-err' }, e.message)); return; }
   main = frame(root, me, { title: 'طلبات الشراء', onSignOut, links: links('list', c.canManage, c.budgets) });
   const table = (rows, mine) => (rows.length ? h('div', { class: 'po-wrap' }, h('table', { class: 'po-table' },
-    h('thead', null, h('tr', null, ['العنوان', 'المشروع', 'التنفيذ المخطط', 'الإجمالي', 'الحالة', mine ? null : 'مقدّم الطلب', 'آخر تعديل'].filter((x) => x !== null).map((t) => h('th', null, t)))),
+    h('thead', null, h('tr', null, ['الرقم', 'العنوان', 'المشروع', 'الإجمالي', 'المراحل', 'الحالة', mine ? null : 'مقدّم الطلب', 'آخر تعديل'].filter((x) => x !== null).map((t) => h('th', null, t)))),
     h('tbody', null, rows.map((o) => h('tr', null,
+      h('td', { class: 'num' }, o.number || '—'),
       h('td', null, h('a', { href: `#/po/${o.id}` }, o.title || `طلب #${o.id}`)),
       h('td', null, o.project || '—'),
-      h('td', { class: 'num' }, o.plannedDate || '—'),
       h('td', { class: 'num' }, `${money(o.total)} ${CUR_SYM[o.currency] || ''}`),
-      h('td', null, h('span', { class: `po-st ${o.status}` }, STATUS[o.status] || o.status)),
+      h('td', null, stageDots(o)),
+      h('td', null, statusPill(o)),
       mine ? null : h('td', null, o.requester),
       h('td', { class: 'num' }, when(o.updatedAt)))))))
-    : h('p', { class: 'empty' }, mine ? 'لا توجد طلبات بعد. ابدأ بـ«طلب شراء جديد».' : 'لا توجد طلبات لفريقك.'));
-  const mine = r.orders.filter((o) => o.mine), team = r.orders.filter((o) => !o.mine);
+    : h('p', { class: 'empty' }, mine ? 'لا توجد طلبات بعد. ابدأ بـ«طلب شراء جديد».' : 'لا توجد طلبات.'));
+  const waiting = r.orders.filter((o) => o.canAct);
+  const mine = r.orders.filter((o) => o.mine && !o.canAct), team = r.orders.filter((o) => !o.mine && !o.canAct);
   const star = () => h('img', { src: '/img/star.svg', alt: '', class: 'pt-star' });
   clear(main).append(
     h('div', { class: 'po-actions' }, h('a', { class: 'pt-btn', href: '#/po/new' }, icon('plus'), 'طلب شراء جديد')),
+    waiting.length ? h('section', { class: 'pt-panel cat-fin po-waiting' }, h('h2', null, star(), 'بانتظار اعتمادك', h('small', null, waiting.length)), table(waiting, false)) : null,
     h('section', { class: 'pt-panel cat-fin' }, h('h2', null, star(), 'طلباتي', h('small', null, mine.length)), table(mine, true)),
-    team.length ? h('section', { class: 'pt-panel cat-hr' }, h('h2', null, star(), 'طلبات فريقي', h('small', null, team.length)), table(team, false)) : null);
+    team.length ? h('section', { class: 'pt-panel cat-hr' }, h('h2', null, star(), me.role === 'admin' ? 'كل الطلبات' : 'طلبات فريقي ومراجعاتي', h('small', null, team.length)), table(team, false)) : null);
 }
+
+// حالة الطلب بكلمات واضحة، ومراحل السلسلة نقاطاً ملوّنة (أخضر اعتُمد، برتقالي ينتظر الآن، رمادي لاحقاً، أحمر رُفض أو أُرجع)
+export function statusPill(o) {
+  if (o.status === 'draft' && o.returnNote) return h('span', { class: 'po-st returned' }, 'أُرجع للتعديل');
+  if (o.status === 'submitted') {
+    const st = (o.chain || []).find((x) => x.key === o.step);
+    return h('span', { class: 'po-st submitted', title: st?.name ? `${st.label}: ${st.name}` : '' }, `بانتظار ${st?.label || 'الاعتماد'}`);
+  }
+  return h('span', { class: `po-st ${o.status}` }, STATUS[o.status] || o.status);
+}
+export function stageDots(o) {
+  const chain = (o.chain || []).filter((x) => x.status !== 'skipped');
+  if (!chain.length) return h('span', { class: 'muted small' }, o.status === 'draft' ? 'لم يُرسل بعد' : '—');
+  return h('span', { class: 'po-dots', role: 'img', 'aria-label': chain.map((x) => `${x.label}: ${DOT_LBL[dotOf(o, x)]}`).join('، ') },
+    chain.map((x) => h('i', { class: `po-dot ${dotOf(o, x)}`, title: `${x.label}${x.name ? ` — ${x.name}` : ''}: ${DOT_LBL[dotOf(o, x)]}` })));
+}
+const DOT_LBL = { done: 'اعتُمد', now: 'بانتظاره الآن', later: 'لاحقاً', bad: 'رفض أو أرجع' };
+const dotOf = (o, x) => (x.status === 'approved' ? 'done' : x.status === 'rejected' || x.status === 'returned' ? 'bad' : o.status === 'submitted' && x.key === o.step ? 'now' : 'later');
 
 // ---------------------------------------------------------------- المحرر
 export async function renderPoEdit(root, me, { onSignOut, id }) {
@@ -508,9 +529,58 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   };
   prevBtn.addEventListener('click', () => setPrev(false));
   floatBtn.addEventListener('click', () => setPrev(true));
+  // ---- سلسلة الاعتماد: المراحل ومعتمِدوها، وأزرار القرار لمعتمِد الخطوة الحالية، والملاحظات والسجل
+  const reopen = () => { cleanup(); floatBtn.remove(); renderPoEdit(root, me, { onSignOut, id: String(oid) }); };
+  async function submitOrder() {
+    if (dirty || saving) { clearTimeout(saveT); dirty = true; await save(); }
+    if (!(await confirmBox('إرسال الطلب للاعتماد؟ بعد الإرسال لا يُعدَّل إلا إذا أُرجع إليك.', 'إرسال'))) return;
+    try { const x = await post(`/api/po/${oid}/submit`); toast(x.status === 'approved' ? `اعتُمد الطلب ${x.number}` : `أُرسل الطلب ${x.number} للاعتماد`); reopen(); } catch (e) { toast(e.message, 'err'); }
+  }
+  function decideDialog(action) {
+    const T = { approve: ['اعتماد الطلب', 'اعتماد', 'ملاحظة (اختيارية)'], return: ['إرجاع الطلب لمقدّمه للتعديل', 'إرجاع', 'ما المطلوب تعديله؟ (مطلوب)'], reject: ['رفض الطلب نهائياً', 'رفض', 'سبب الرفض (مطلوب)'] }[action];
+    const ta = h('textarea', { rows: 3, placeholder: T[2], class: 'bd-note' });
+    const d = dialog({ title: T[0], content: h('div', null, ta, h('div', { class: 'dlg-actions' },
+      h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, 'تراجع'),
+      h('button', { type: 'button', class: action === 'approve' ? 'btn btn-primary' : 'btn btn-danger', onclick: async () => {
+        try { const x = await post(`/api/po/${oid}/decide`, { action, note: ta.value }); d.close(); toast(x.status === 'approved' ? 'اعتُمد الطلب نهائياً' : action === 'approve' ? 'اعتُمد وانتقل للخطوة التالية' : action === 'return' ? 'أُرجع لمقدّمه' : 'رُفض الطلب'); reopen(); } catch (e) { toast(e.message, 'err'); }
+      } }, T[1]))) });
+    ta.focus();
+  }
+  function approvalBox() {
+    if (isNew || !order) return null;
+    const o = order;
+    const chain = o.chain || [];
+    const DOT = { approved: 'done', rejected: 'bad', returned: 'bad', skipped: 'skip', pending: 'later' };
+    const steps = h('ol', { class: 'po-chain' }, h('li', { class: 'done' }, h('i', null), h('b', null, 'مقدّم الطلب'), h('span', null, o.requester), o.submittedAt ? h('small', null, when(o.submittedAt)) : h('small', null, 'لم يُرسل بعد')),
+      chain.map((x) => {
+        const cls = o.status === 'submitted' && x.key === o.step ? 'now' : DOT[x.status] || 'later';
+        return h('li', { class: cls }, h('i', null), h('b', null, x.label), h('span', null, x.name || '—'),
+          h('small', null, x.status === 'skipped' ? `تُخطّيت: ${x.note}` : x.at ? `${{ approved: 'اعتمد', returned: 'أرجع', rejected: 'رفض' }[x.status] || ''} ${when(x.at)}` : cls === 'now' ? 'بانتظاره الآن' : ''),
+          x.note && x.status !== 'skipped' ? h('q', null, x.note) : null);
+      }));
+    const acts = o.canAct ? h('div', { class: 'po-decide' }, h('b', null, 'قرارك:'),
+      h('button', { type: 'button', class: 'pt-btn', onclick: () => decideDialog('approve') }, 'اعتماد'),
+      h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => decideDialog('return') }, 'إرجاع للتعديل'),
+      h('button', { type: 'button', class: 'pt-btn ghost danger', onclick: () => decideDialog('reject') }, 'رفض')) : null;
+    const returned = o.status === 'draft' && o.returnNote ? h('div', { class: 'notice bd-return' }, h('b', null, o.mine ? 'أُرجع إليك للتعديل: ' : 'أُرجع لمقدّمه للتعديل: '), o.returnNote, o.mine ? h('div', { class: 'small' }, 'عدّل الطلب ثم أرسله للاعتماد من جديد.') : null) : null;
+    // الملاحظات والسجل
+    const log = h('ul', { class: 'po-log' });
+    const KIND = { submit: 'أرسل الطلب', approve: 'اعتمد', return: 'أرجع للتعديل', reject: 'رفض', note: 'ملاحظة', skip: 'تخطّي' };
+    (async () => { try { const x = await get(`/api/po/${oid}/events`); clear(log).append(...x.events.slice().reverse().map((e) => h('li', { class: e.kind }, h('b', null, `${e.name} — ${KIND[e.kind] || e.kind}`), h('small', null, when(e.at)), e.note ? h('p', null, e.note) : null))); if (!x.events.length) log.append(h('li', { class: 'muted small' }, 'لا سجل بعد.')); } catch { /* */ } })();
+    const noteIn = h('textarea', { rows: 2, placeholder: 'ملاحظة أو سؤال للأطراف (لا تغيّر حالة الطلب)', 'aria-label': 'ملاحظة' });
+    const noteBox = o.status !== 'draft' || o.chain?.length ? h('div', { class: 'po-notein' }, noteIn, h('button', { type: 'button', class: 'pt-btn ghost', onclick: async () => {
+      try { await post(`/api/po/${oid}/note`, { note: noteIn.value }); noteIn.value = ''; toast('أُضيفت الملاحظة'); reopen(); } catch (e) { toast(e.message, 'err'); }
+    } }, 'إضافة ملاحظة')) : null;
+    return h('section', { class: 'pt-panel cat-know po-approval' },
+      h('h2', null, 'مسار الاعتماد', o.number ? h('small', { class: 'num' }, o.number) : null, statusPill(o)),
+      returned, steps, acts,
+      chain.length ? h('details', { class: 'po-logbox' }, h('summary', null, 'الملاحظات والسجل'), noteBox, log) : null);
+  }
+
   const actions = h('div', { class: 'po-bar' },
     stateEl,
     canEdit ? h('button', { type: 'button', class: 'pt-btn', onclick: () => { dirty = true; save(); } }, 'حفظ كمسودة') : null,
+    isNew || order?.canSubmit ? h('button', { type: 'button', class: 'pt-btn gold po-send', onclick: () => (oid ? submitOrder() : toast('انتظر حفظ المسودة أولاً', 'err')) }, 'إرسال للاعتماد') : null,
     h('button', { type: 'button', class: 'pt-btn gold', onclick: () => output('po-print') }, 'طباعة / PDF'),
     h('button', { type: 'button', class: 'pt-btn ghost', onclick: () => output('po-word') }, 'تصدير Word'),
     !isNew && order?.mine && order.status === 'draft' ? h('button', { type: 'button', class: 'pt-btn ghost danger', onclick: async () => {
@@ -524,7 +594,7 @@ export async function renderPoEdit(root, me, { onSignOut, id }) {
   document.querySelectorAll('.po-prev-float').forEach((x) => x.remove());
   document.body.append(floatBtn); // خارج حاويات الصفحة كي يبقى ثابتاً على حافة الشاشة
   window.addEventListener('hashchange', () => floatBtn.remove(), { once: true });
-  clear(main).append(actions, layout);
+  clear(main).append(actions, approvalBox(), layout);
   setPrev(showPrev);
 
   if (isNew) {
@@ -572,6 +642,27 @@ export async function renderPoSettings(root, me, { onSignOut }) {
       list, h('div', { class: 'po-linkadd po-kindadd' }, t, h('button', { type: 'button', class: 'pt-btn ghost', onclick: addK }, 'إضافة'),
         h('button', { type: 'button', class: 'pt-btn', onclick: async () => { try { const x = await put('/api/budgets/kinds', { kinds }); kinds = x.kinds; paint(); toast('حُفظت أنواع الصرف'); } catch (e) { toast(e.message, 'err'); } } }, 'حفظ الأنواع'))));
   })();
+  // نافذة المخوَّلين بالاعتماد: لكل خطوة المصدر التلقائي، أو شخص بديل، أو بلا اعتماد
+  cfg.chain = cfg.chain || {};
+  const CH = [
+    ['manager', 'المسؤول المباشر', 'تلقائي: المسؤول المباشر لمقدّم الطلب من الهيكلية (أو من ينوب عنه)'],
+    ['accountant', 'محاسب المشروع', 'تلقائي: محاسب مشروع الطلب من «موازنات المشاريع»'],
+    ['finance', 'الشؤون الإدارية والمالية', 'تلقائي: مدير/ة الشؤون الإدارية والمالية المحدد أعلاه'],
+    ['ed', 'المديرة التنفيذية', 'تلقائي: المديرة التنفيذية المحددة أعلاه'],
+  ];
+  function chainSection() {
+    return h('section', { class: 'pt-panel cat-fin' }, h('h2', null, 'سلسلة الاعتماد'),
+      h('p', { class: 'muted small' }, 'مقدّم الطلب ← المسؤول المباشر ← محاسب المشروع ← الشؤون الإدارية والمالية ← المديرة التنفيذية. لكل خطوة اختر: المعتمِد التلقائي، أو شخصاً بديلاً يوقّع عنها، أو «بلا اعتماد» لتُتخطّى. تُتخطّى تلقائياً أيضاً الخطوة التي معتمِدها هو مقدّم الطلب أو معتمِد الخطوة السابقة نفسه. التغيير يسري على الطلبات التي تُرسل بعده.'),
+      h('div', { class: 'po-chainset' }, CH.map(([k, label, hint], i) => {
+        const c = (cfg.chain[k] ||= { mode: 'auto', id: null });
+        const mode = h('select', { 'aria-label': `طريقة اعتماد ${label}` }, [['auto', 'تلقائي'], ['person', 'شخص محدد'], ['skip', 'بلا اعتماد']].map(([v, t]) => h('option', { value: v, selected: c.mode === v }, t)));
+        const person = personSelect(c.id, (v) => { c.id = v; });
+        person.hidden = c.mode !== 'person';
+        const note = h('small', { class: 'muted' }, c.mode === 'auto' ? hint : c.mode === 'skip' ? 'هذه الخطوة تُتخطّى في كل الطلبات' : 'هذا الشخص يعتمد الخطوة بدل المعتمِد التلقائي');
+        mode.addEventListener('change', () => { c.mode = mode.value; if (c.mode !== 'person') c.id = null; draw(); });
+        return h('div', { class: `po-chainrow ${c.mode}` }, h('span', { class: 'po-chainno' }, String(i + 1)), h('div', null, h('b', null, label), note), mode, person);
+      })));
+  }
   function draw() {
     clear(box).append(
       h('section', { class: 'pt-panel cat-hr' }, h('h2', null, 'الاعتمادات من الهيكلية'),
@@ -579,6 +670,7 @@ export async function renderPoSettings(root, me, { onSignOut }) {
         h('div', { class: 'po-grid' },
           field('مدير/ة الشؤون الإدارية والمالية', personSelect(cfg.signers.financeId, (v) => { cfg.signers.financeId = v; })),
           field('المديرة التنفيذية', personSelect(cfg.signers.edId, (v) => { cfg.signers.edId = v; })))),
+      chainSection(),
       h('section', { class: 'pt-panel cat-proj' }, h('h2', null, 'المشاريع وبنود الصرف ومحاسبوها'),
         h('p', null, 'انتقلت إلى «موازنات المشاريع»: الموارد البشرية أو المسؤول يُسند محاسب كل مشروع من دائرة الشؤون المالية والإدارية، والمحاسب يبني الموازنة وبنودها (أو يستوردها من قالب Excel)، ومدير/ة الشؤون الإدارية والمالية يعتمدها؛ وبعدها فقط تظهر بنودها في طلبات الشراء.'),
         cfg.projects.length ? h('p', { class: 'muted small' }, `القوائم القديمة لـ${cfg.projects.length} مشروعاً محفوظة كما هي وتُستخدم احتياطاً فقط لمشروع لم تُعتمد موازنته بعد.`) : null,

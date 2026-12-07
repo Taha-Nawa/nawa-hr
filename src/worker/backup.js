@@ -19,7 +19,7 @@ import { mailerFor, logMailFailure } from './mail.js';
 export const BACKUP_TABLES = [
   'centers', 'employees', 'badges', 'devices', 'users', 'settings', 'holidays', 'projects', 'project_aliases', 'employee_projects',
   'day_overrides', 'requests', 'leave_balances', 'emergencies', 'leave_plans', 'leave_plan_days', 'leave_released',
-  'volunteers', 'volunteer_days', 'volunteer_badges', 'volunteer_movements', 'providers', 'provider_schedule', 'provider_badges', 'provider_movements', 'provider_extra_sessions', 'contracts', 'contract_tpls', 'contract_revs', 'contract_hdr', 'contract_settings', 'contract_assets', 'contract_files', 'maternity', 'special_leaves', 'manager_deputies', 'announcements', 'announcement_seen', 'monthly_reports', 'daily_results', 'movements', 'unclosed_dismissed', 'org_dismissed', 'work_exceptions', 'employee_history', 'purchase_orders', 'project_budgets', 'audit_log',
+  'volunteers', 'volunteer_days', 'volunteer_badges', 'volunteer_movements', 'providers', 'provider_schedule', 'provider_badges', 'provider_movements', 'provider_extra_sessions', 'contracts', 'contract_tpls', 'contract_revs', 'contract_hdr', 'contract_settings', 'contract_assets', 'contract_files', 'maternity', 'special_leaves', 'manager_deputies', 'announcements', 'announcement_seen', 'monthly_reports', 'daily_results', 'movements', 'unclosed_dismissed', 'org_dismissed', 'work_exceptions', 'employee_history', 'purchase_orders', 'po_events', 'project_budgets', 'audit_log',
 ];
 // work_log: ملاحظات عمل يومية خاصة بأصحابها (قرار 6.19) ومسودات التقارير خاصة بأصحابها أيضاً: لا تدخل ملفاً يحمله المسؤول.
 // تبقى محمية بسجل الاسترجاع الزمني (Time Travel) داخل Cloudflare 30 يوماً؛ وما قدّمه الموظف من تقارير يُنسخ.
@@ -85,11 +85,13 @@ export function registerBackupRoutes(add, kit) {
     return json({ ok: true, ...describe(await loadState(ctx.db), nowOf(ctx.env)), tokenEnabled: (ctx.env.BACKUP_TOKEN || '').length >= MIN_TOKEN, staleDays: STALE_DAYS });
   }, { auth: false });
 
-  // أسماء الجداول وعدد صفوفها (20 استعلاماً + حالة النسخة: داخل حد الـ50)
+  // أسماء الجداول وعدد صفوفها (استعلام واحد + التحقق: داخل حد الـ50)
   add('GET', '/api/backup/manifest', async (ctx) => {
     const a = await authorize(ctx);
     if (a.error) return a.error;
-    const counts = await Promise.all(BACKUP_TABLES.map((t) => ctx.db.prepare(`SELECT COUNT(*) AS n FROM ${source(t)}`).first('n')));
+    // استعلام واحد لكل الجداول: عددها تجاوز حد الـ50 استعلاماً للطلب الواحد
+    const rows = (await ctx.db.prepare(BACKUP_TABLES.map((t, i) => `SELECT ${i} AS i, COUNT(*) AS n FROM ${source(t)}`).join(' UNION ALL ')).all()).results;
+    const counts = BACKUP_TABLES.map((_, i) => rows.find((r) => r.i === i)?.n ?? 0);
     return json({
       ok: true, app: 'nawa-hr', generatedAt: nowOf(ctx.env).toISOString(), pageSize: PAGE_DEFAULT,
       tables: BACKUP_TABLES.map((name, i) => ({ name, rows: counts[i] })),

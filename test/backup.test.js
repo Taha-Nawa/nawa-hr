@@ -111,6 +111,7 @@ test('سحب كامل بترقيم صغير يعيد كل الصفوف، ثم ا
   assert.equal(backup.tables.movements.rows.length, 25);
   assert.ok(calls.filter((c) => c.includes('name=movements')).length >= 3, 'ترقيم على عدة صفحات');
   for (const t of BACKUP_TABLES) {
+    db.resetCount?.(); // عدّ التحقق في الاختبار نفسه، لا ضمن طلب واحد
     const n = (await db.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).first()).n;
     assert.equal(backup.tables[t].rows.length, n, `عدد صفوف ${t}`);
   }
