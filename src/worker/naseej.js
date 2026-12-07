@@ -89,7 +89,7 @@ const pp = (id) => (id == null ? '' : `pp${id}`);
 const toNaseej = (as) => parse(as).map((a) => ({ project: pp(a.project), center: pc(a.center), from: a.from || '', to: a.to || '' }));
 
 /** من له وصول فعّال: حساب فعّال + (بلا موظف مربوط أو موظف فعّال) + سطر في naseej_access. */
-const PEOPLE_SQL = `SELECT a.email, a.role, a.assignments, e.name, e.name_en AS nameEn, e.job_title AS title, e.center_id AS centerId, m.email AS managerEmail
+const PEOPLE_SQL = `SELECT a.email, a.role, a.assignments, e.name, e.name_en AS nameEn, e.job_title AS title, e.photo_url AS photo, e.center_id AS centerId, m.email AS managerEmail
   FROM naseej_access a JOIN users u ON u.email = a.email AND u.active = 1
   LEFT JOIN employees e ON e.id = u.employee_id
   LEFT JOIN employees m ON m.id = e.manager_id
@@ -97,7 +97,7 @@ const PEOPLE_SQL = `SELECT a.email, a.role, a.assignments, e.name, e.name_en AS 
 
 function person(r) {
   return {
-    email: String(r.email).toLowerCase(), name: r.name || String(r.email).split('@')[0], nameEn: r.nameEn || null, title: r.title || '',
+    email: String(r.email).toLowerCase(), name: r.name || String(r.email).split('@')[0], nameEn: r.nameEn || null, title: r.title || '', photo: /^https:\/\//.test(r.photo || '') ? r.photo : null,
     managerEmail: r.managerEmail ? String(r.managerEmail).toLowerCase() : null,
     role: r.role, home: pc(r.centerId) || null, assignments: toNaseej(r.assignments),
   };

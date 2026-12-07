@@ -23,7 +23,7 @@ async function world() {
   const { db, env } = await apiEnv();
   env.NASEEJ_URL = NASEEJ;
   await seedOrg(db);
-  await db.prepare("UPDATE employees SET job_title = 'منشطة', email = 'emp@nawaculture.org' WHERE id = 2").run();
+  await db.prepare("UPDATE employees SET job_title = 'منشطة', email = 'emp@nawaculture.org', photo_url = 'https://img.test/p2.jpg' WHERE id = 2").run();
   await db.prepare("INSERT INTO projects (id, name, name_ar, donor, status) VALUES (7, 'Voices of Survival', 'أصوات النجاة', 'GIZ', 'active')").run();
   const u = {
     employee: await login(db, 'emp@nawaculture.org', 'employee', 2),
@@ -78,6 +78,7 @@ test('التذكرة: موقّعة بمفتاح البوابة المنشور، 
   assert.equal(claims.sub, 'emp@nawaculture.org');
   assert.equal(claims.name, 'موظف أ');
   assert.equal(claims.title, 'منشطة');
+  assert.equal(claims.photo, 'https://img.test/p2.jpg', 'صورة الموظف تصل إلى نسيج');
   assert.equal(claims.role, 'facilitator');
   assert.equal(claims.home, 'pc1');
   assert.equal(claims.managerEmail, null);
