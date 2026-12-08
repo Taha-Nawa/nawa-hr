@@ -172,18 +172,35 @@ export async function renderPortalGroup(root, me, { onSignOut, id }) {
 
 // ---------------------------------------------------------------- فتح «نسيج» بتذكرة دخول (لا دخول ثانٍ)
 export async function renderNaseejGo(root, me, { onSignOut }) {
-  const main = frame(root, me, { title: 'نسيج', canManage: false, onSignOut });
+  // شاشة انتقال بهوية نسيج نفسها (نفس الخلفية والشعار والاسم): تكملها شاشة نسيج الافتتاحية فيبدو الانتقال حركة واحدة.
   document.title = `نسيج — ${TITLE}`;
-  clear(main).append(h('p', { class: 'pt-lead', role: 'status' }, 'جارٍ فتح نسيج…'));
+  document.querySelector('.nj-go')?.remove();
+  const msg = h('div', { class: 'nj-msg', role: 'status', 'aria-live': 'polite' }, 'نتحقق من هويتك…');
+  const box = h('div', { class: 'nj-in' },
+    h('img', { class: 'nj-logo', src: '/logo.png', alt: '' }),
+    h('div', { class: 'nj-name' }, 'نَسيج'),
+    h('div', { class: 'nj-sub' }, 'نظام نوى للمتابعة والتقييم وتتبّع المشاريع'),
+    h('div', { class: 'nj-bar', 'aria-hidden': 'true' }, h('i')),
+    msg);
+  const ov = h('div', { class: 'nj-go' }, box);
+  document.body.append(ov);
+  requestAnimationFrame(() => ov.classList.add('on'));
+  // الرجوع من نسيج بزر «رجوع» يعيد الصفحة من الذاكرة: نزيل الشاشة ونعود إلى البطاقات
+  window.addEventListener('pageshow', (e) => { if (e.persisted) { ov.remove(); if (location.hash === '#/naseej') location.replace('#/portal'); } }, { once: true });
+  const slow = setTimeout(() => { msg.textContent = 'الاتصال بطيء قليلًا… نكمل فتح نسيج'; }, 6000);
   try {
     const { url } = await get('/api/naseej/go');
+    msg.textContent = 'نفتح نسيج…';
+    ov.classList.add('go');
     location.assign(url);
   } catch (e) {
-    clear(main).append(
-      h('div', { class: 'pt-crumb' }, h('a', { href: '#/portal' }, 'البوابة'), ' / ', h('span', null, 'نسيج')),
-      h('div', { class: 'notice notice-warn', role: 'alert' }, e.message || 'تعذّر فتح نسيج'),
-      me.role === 'admin' ? h('p', null, h('a', { class: 'pt-btn', href: '#/naseej-access' }, 'صلاحيات نسيج')) : null,
-      h('p', null, h('a', { class: 'pt-btn', href: '#/portal' }, 'العودة إلى البوابة')));
+    clearTimeout(slow);
+    ov.classList.add('err');
+    msg.textContent = e.message || 'تعذّر فتح نسيج';
+    box.append(h('div', { class: 'nj-btns' },
+      me.role === 'admin' ? h('a', { class: 'nj-btn', href: '#/naseej-access', onclick: () => ov.remove() }, 'صلاحيات نسيج') : null,
+      h('a', { class: 'nj-btn', href: '#/portal', onclick: () => ov.remove() }, 'العودة إلى البوابة')));
+    location.replace('#/portal'); // تبقى البطاقات خلف الرسالة
   }
 }
 
