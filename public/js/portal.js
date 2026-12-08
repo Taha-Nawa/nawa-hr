@@ -171,27 +171,34 @@ export async function renderPortalGroup(root, me, { onSignOut, id }) {
 }
 
 // ---------------------------------------------------------------- فتح «نسيج» بتذكرة دخول (لا دخول ثانٍ)
+// أيقونات محتوى نسيج تتعاقب أثناء الفتح (رسم خطي داخل الصفحة: لا صور ولا طلبات إضافية، أقل من 2 كيلوبايت)
+const NJ_ICONS = [
+  ['الجلسات', '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>'],
+  ['كشوفات الحضور', '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6"/>'],
+  ['المستفيدون', '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.9.3 5 2.7 5 5.8"/>'],
+  ['لوحة القيادة', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
+  ['الاستبيانات', '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],
+  ['التقارير', '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 12v6M9 15l3 3 3-3"/>'],
+];
+function njStage() {
+  const stage = h('div', { class: 'nj-stage', 'aria-hidden': 'true' });
+  stage.innerHTML = NJ_ICONS.map(([label, path]) => `<div class="nj-s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${path}</svg><span>${label}</span></div>`).join('');
+  return stage;
+}
+
 export async function renderNaseejGo(root, me, { onSignOut }) {
-  // شاشة انتقال بهوية نسيج نفسها (نفس الخلفية والشعار والاسم): تكملها شاشة نسيج الافتتاحية فيبدو الانتقال حركة واحدة.
+  // شاشة الانتقال: أيقونات ما في نسيج تظهر واحدة بعد أخرى حتى يكتمل الفتح، ثم يفتح نسيج مباشرة بلا شاشة افتتاحية ثانية.
   document.title = `نسيج — ${TITLE}`;
   document.querySelector('.nj-go')?.remove();
-  const msg = h('div', { class: 'nj-msg', role: 'status', 'aria-live': 'polite' }, 'نتحقق من هويتك…');
-  const box = h('div', { class: 'nj-in' },
-    h('img', { class: 'nj-logo', src: '/logo.png', alt: '' }),
-    h('div', { class: 'nj-name' }, 'نَسيج'),
-    h('div', { class: 'nj-sub' }, 'نظام نوى للمتابعة والتقييم وتتبّع المشاريع'),
-    h('div', { class: 'nj-bar', 'aria-hidden': 'true' }, h('i')),
-    msg);
+  const msg = h('div', { class: 'nj-msg', role: 'status', 'aria-live': 'polite' }, 'نفتح نسيج…');
+  const box = h('div', { class: 'nj-in' }, njStage(), h('div', { class: 'nj-name' }, 'نَسيج'), msg);
   const ov = h('div', { class: 'nj-go' }, box);
   document.body.append(ov);
-  requestAnimationFrame(() => ov.classList.add('on'));
   // الرجوع من نسيج بزر «رجوع» يعيد الصفحة من الذاكرة: نزيل الشاشة ونعود إلى البطاقات
   window.addEventListener('pageshow', (e) => { if (e.persisted) { ov.remove(); if (location.hash === '#/naseej') location.replace('#/portal'); } }, { once: true });
-  const slow = setTimeout(() => { msg.textContent = 'الاتصال بطيء قليلًا… نكمل فتح نسيج'; }, 6000);
+  const slow = setTimeout(() => { msg.textContent = 'الاتصال بطيء قليلًا… لحظات'; }, 7000);
   try {
     const { url } = await get('/api/naseej/go');
-    msg.textContent = 'نفتح نسيج…';
-    ov.classList.add('go');
     location.assign(url);
   } catch (e) {
     clearTimeout(slow);
