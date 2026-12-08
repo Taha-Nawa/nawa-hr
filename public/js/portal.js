@@ -190,7 +190,7 @@ export async function renderNaseejGo(root, me, { onSignOut }) {
   // شاشة الانتقال: أيقونات ما في نسيج تظهر واحدة بعد أخرى حتى يكتمل الفتح، ثم يفتح نسيج مباشرة بلا شاشة افتتاحية ثانية.
   document.title = `نسيج — ${TITLE}`;
   document.querySelector('.nj-go')?.remove();
-  const msg = h('div', { class: 'nj-msg', role: 'status', 'aria-live': 'polite' }, 'نفتح نسيج…');
+  const msg = h('div', { class: 'nj-msg', role: 'status', 'aria-live': 'polite' });
   const box = h('div', { class: 'nj-in' }, njStage(), h('div', { class: 'nj-name' }, 'نَسيج'), msg);
   const ov = h('div', { class: 'nj-go' }, box);
   document.body.append(ov);
